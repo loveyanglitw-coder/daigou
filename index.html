@@ -92,6 +92,7 @@ dialog{width:min(640px,calc(100% - 24px));max-height:92%;border:0;border-radius:
 .rd{border:0;margin:0;padding:0}.rd legend{padding:0;font-size:14px;color:var(--mut)}.rd>div{display:grid;grid-template-columns:1fr 1fr;margin-top:4px;border:1.5px solid var(--ink);border-radius:6px;overflow:hidden}
 .rd label{position:relative;font-size:16px;color:var(--ink)}.rd input{position:absolute;inset:0;opacity:0;margin:0;height:100%;cursor:pointer}.rd span{display:grid;place-items:center;min-height:44px;font-weight:700}.rd :checked+span{background:var(--ink);color:var(--bg)}.rd :focus-visible+span{outline:3px solid #1769ff;outline-offset:-4px}
 .wh{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}.np{margin-top:10px;padding:14px;background:var(--soft);border-radius:6px}#np_list{margin-top:8px}#np_list .row{border-top:1px solid var(--line);flex-wrap:nowrap}
+.fxadd{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;margin-top:14px}@media(max-width:480px){.fxadd{grid-template-columns:1fr 1fr}.fxadd button{grid-column:1/-1}}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .ln{display:grid;gap:8px 10px;grid-template-columns:repeat(3,minmax(0,1fr));padding:12px;background:var(--soft);border-radius:6px}.ln .full{grid-column:1/-1}
 .sum{font-size:34px}
@@ -103,6 +104,6 @@ h1,h2,h3,p,.card{overflow-wrap:anywhere}
 <div id="toast" role="status" hidden></div>
 
 <noscript><p style="padding:20px">請開啟瀏覽器的 JavaScript 才能使用。</p></noscript>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>
