@@ -142,7 +142,7 @@ function cartV(){
   const sum=cart.reduce((a,c)=>a+c.qty*priceOf(byId(c.pid)),0);
   open('購物車',cart.map((c,i)=>{const p=byId(c.pid);return`<div class="row sp"><div style="flex:1 1 160px"><h3>${esc(p.name)}</h3><p class="mut">${esc(c.opt)} ${nt(priceOf(p))}／${fcOf(p)}</p></div><div class="qty"><button type="button" data-a="cq" data-i="${i}" data-n="-1" aria-label="減少">−</button><span class="n">${c.qty}</span><button type="button" data-a="cq" data-i="${i}" data-n="1" aria-label="增加">+</button></div></div>`}).join('')+
   `<div class="g2">${F('k_name','姓名','','text','autocomplete="name"')}${F('k_phone','手機（查訂單會用到）','','tel','autocomplete="tel"')}${F('k_line','LINE 名稱（可不填）')}</div>${T('k_note','備註，例如缺貨時能不能換')}
-  <div class="two">${Rd('k_way','付款方式',WAY.map(w=>[w,w]),'轉帳')}${S('k_cur','付款幣別',curOpts(),'TWD')}</div>
+  <div class="two">${Rd('k_way','付款方式',WAY.map(w=>[w,w]),'轉帳')}${S('k_cur','付款幣別',[...new Set(['TWD',...cart.map(c=>byId(c.pid).pc)])].map(c=>[c,curName(c)]),'TWD')}</div>
   <div class="row sp"><span>總計</span><span class="n redt sum" id="k_sum" data-g="${sum}"></span></div><p class="mut" id="k_hint"></p><button class="b red" type="button" data-a="place">送出訂單</button>`);kUpd()}
 const radio=n=>document.querySelector(`input[name="${n}"]:checked`)?.value;
 function kUpd(){const t=+$('#k_sum').dataset.g,c=$('#k_cur').value,j=c!=='TWD';$('#k_sum').textContent=j?fmt(c,cartIn(c)):nt(t);$('#k_hint').textContent=(j?`約等於台幣 ${nt(t)}，以 1 ${CURS[c][3]}＝${rateIn(c)} 台幣換算。`:'')+(radio('k_way')==='現金'?'選擇現金，確認訂單後再跟你約付款時間。':D.set.pay)}
