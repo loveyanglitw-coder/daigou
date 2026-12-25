@@ -8,6 +8,10 @@ const FIREBASE_CONFIG={apiKey:"AIzaSyDwzvHQRrAOOlmIFHs8MR-d600PnfxDRm0",authDoma
 /* 取名 daigou：登入狀態和旅遊規劃 App 分開，互不影響 */
 const fb=initializeApp(FIREBASE_CONFIG,'daigou'),auth=getAuth(fb),db=getFirestore(fb);
 const SID=(new URLSearchParams(location.search).get('s')||'').toLowerCase(),CUST=SID!=='';
+/* 邀請碼：只有 ADMIN 能產生（實際權限寫在 firestore.rules，兩邊要一起改） */
+const ADMIN='loveyanglitw@gmail.com',INV=(new URLSearchParams(location.search).get('i')||'').toUpperCase().replace(/[^A-Z2-9]/g,'').slice(0,8);
+const isAdmin=()=>!CUST&&user?.email===ADMIN,codeFmt=c=>c.slice(0,4)+'-'+c.slice(4);
+let invites=null,invErr=false;
 let sid=SID,user,phase='load';           // phase：load / auth / open / ready / gone / error
 const MINE='dg-mine-'+SID,CART='dg-cart-'+SID;
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
@@ -263,26 +267,35 @@ function help(){
   ['shop','客人那邊看到什麼',li(['不用註冊，填姓名和手機就能下單。','看得到售價、收單日和付款說明；看不到買價、代購費和其他客人的訂單。','用訂單編號加下單時的手機，可以查進度和待付金額。','過了收單日，海外商品會停止下單，台灣商品和許願還可以送出。','想全部停止接單，到「帳務」把賣場狀態改成「暫停接單」。','沒有庫存上限，商品賣完請自己按「下架」。'])]];
   v.innerHTML=`<h1>使用說明</h1><div class="help">${sec.map(([k,t,h])=>`<details data-h="${k}" ${ui.help.includes(k)?'open':''}><summary>${t}</summary><div>${h}</div></details>`).join('')}</div>`}
 
+/* 邀請碼管理（只有管理者看得到） */
+const invDay=t=>new Date(num(t)).toLocaleDateString('zh-TW');
+function invite(){
+  const a=(invites||[]).slice().sort((x,y)=>y.at-x.at),free=a.filter(x=>!x.used),used=a.filter(x=>x.used);
+  v.innerHTML=`<h1>邀請碼</h1><p style="margin:8px 0 18px">有邀請碼的人才能開賣場，每組只能用一次。客人下單不需要邀請碼。</p>${invErr?'<div class="np"><b class="redt">讀不到邀請碼</b><p>請先到 Firebase 更新 Firestore 規則，再重新整理這一頁。</p></div>':`<form id="invf" class="wh" novalidate style="max-width:520px">${F('n_note','備註，例如要給誰（只有你看得到）','','text','maxlength="40"')}<button class="b red">產生</button></form>
+  <h2 style="margin:30px 0 8px">還沒使用（${free.length}）</h2>${free.map(x=>`<div class="inv"><div><span class="n">${codeFmt(x.id)}</span><p class="mut">${esc(x.note||'沒有備註')}，${invDay(x.at)} 產生</p></div><div class="act"><button class="b dark" data-a="invcopy" data-id="${x.id}">複製邀請</button><button class="b txt redt" data-a="invdel" data-id="${x.id}">作廢</button></div></div>`).join('')||'<p class="mut">沒有可用的邀請碼，按「產生」新增一組。</p>'}
+  ${used.length?`<h2 style="margin:30px 0 8px">已使用（${used.length}）</h2>${used.map(x=>`<div class="inv"><div><b>${esc(x.name||'賣場')}</b><p class="mut">${codeFmt(x.id)}${x.note?'，'+esc(x.note):''}，${invDay(x.usedAt)} 開店</p></div></div>`).join('')}`:''}`}`}
+function watchInvites(){if(!isAdmin())return;subs.push(onSnapshot(collection(db,'dgInvites'),q=>{invErr=false;invites=q.docs.filter(d=>/^[A-Z2-9]{8}$/.test(d.id)).map(d=>{const x=d.data();return{id:d.id,at:num(x.at),note:str(x.note,40),used:str(x.used,8),usedAt:num(x.usedAt),name:str(x.name,40)}});if(phase==='ready'&&view0()==='invite'){if(typing())later=true;else render()}},e=>{console.error(e);invErr=true;if(phase==='ready'&&view0()==='invite')render()}))}
+
 /* ========= 畫面切換與操作 ========= */
-const R={shop,track,orders,buy,goods:goodsAdmin,money,help};
+const R={shop,track,orders,buy,goods:goodsAdmin,money,help,invite};
 const VIEWS=CUST?['shop','track']:['orders','buy','goods','money','help'];
-const view0=()=>{const h=location.hash.slice(1);return VIEWS.includes(h)?h:VIEWS[0]};
+const view0=()=>{const h=location.hash.slice(1);return VIEWS.includes(h)||h==='invite'&&isAdmin()?h:VIEWS[0]};
 const link=()=>location.origin+location.pathname+'?s='+sid;
 const box=(h,t,x='')=>`<div class="gate"><h1>${h}</h1><p style="margin:12px 0 20px">${t}</p>${x}</div>`;
-let mode='in';
+let mode=INV?'up':'in';
 function gate(){
   $('#tabs').innerHTML='';$('#hero').innerHTML='';$('#shopname').textContent='代購小舖';$('#seg').innerHTML=user&&!CUST?'<a href="#" data-a="logout">登出</a>':'';
   if(phase==='load')v.innerHTML='<p class="empty">載入中…</p>';
   if(phase==='gone')v.innerHTML=CUST?box('找不到這個賣場','請確認連結是否完整，或向賣家再要一次連結。'):box('賣場資料不見了','請重新整理頁面再試。');
   if(phase==='error')v.innerHTML=box('連不上資料庫','請檢查網路，連上後會自動繼續；太久沒反應就重新整理。');
-  if(phase==='auth')v.innerHTML=box(mode==='up'?'開一間代購賣場':'賣家登入',mode==='up'?'用 Email 註冊，就能上架商品、把賣場連結傳給客人下單。':'登入後管理你的商品、訂單和帳務。',`<form id="authf" novalidate style="display:grid;gap:14px">${F('a_mail','Email','','email','autocomplete="email"')}<label>密碼${mode==='up'?'（至少 6 個字）':''}<input id="a_pw" type="password" autocomplete="${mode==='up'?'new-password':'current-password'}"></label><button class="b red">${mode==='up'?'註冊':'登入'}</button><div class="row sp"><button class="b txt" type="button" data-a="mode">${mode==='up'?'已經有帳號，去登入':'還沒有帳號，去註冊'}</button>${mode==='up'?'':'<button class="b txt" type="button" data-a="forgot">忘記密碼</button>'}</div></form>`);
-  if(phase==='open')v.innerHTML=box('設定你的賣場','之後都可以在「帳務」修改。',`<form id="openf" novalidate style="display:grid;gap:14px">${F('n_shop','店名','','text','maxlength="40"')}${F('n_trip','首頁標題，例如「東京連線代購」','','text','maxlength="60"')}${F('n_rate','日圓匯率（1 日圓＝多少台幣）','','number','min="0" step="any" inputmode="decimal" placeholder="例如 0.21"')}<div class="two">${F('n_jp','日本代購費 %','20','number','min="0" step="any"')}${F('n_tw','台灣代購費 %','10','number','min="0" step="any"')}</div><button class="b red">開張</button></form>`)}
+  if(phase==='auth')v.innerHTML=box(mode==='up'?'開一間代購賣場':'賣家登入',mode==='up'?'用 Email 註冊，再輸入邀請碼，就能開自己的賣場。':'登入後管理你的商品、訂單和帳務。',`<form id="authf" novalidate style="display:grid;gap:14px">${F('a_mail','Email','','email','autocomplete="email"')}<label>密碼${mode==='up'?'（至少 6 個字）':''}<input id="a_pw" type="password" autocomplete="${mode==='up'?'new-password':'current-password'}"></label><button class="b red">${mode==='up'?'註冊':'登入'}</button><div class="row sp"><button class="b txt" type="button" data-a="mode">${mode==='up'?'已經有帳號，去登入':'還沒有帳號，去註冊'}</button>${mode==='up'?'':'<button class="b txt" type="button" data-a="forgot">忘記密碼</button>'}</div></form>`);
+  if(phase==='open')v.innerHTML=box('設定你的賣場',isAdmin()?'之後都可以在「帳務」修改。':'輸入邀請碼就能開賣場，其他設定之後都可以在「帳務」修改。',`<form id="openf" novalidate style="display:grid;gap:14px">${isAdmin()?'':F('n_code','邀請碼（沒有的話，請向介紹你來的人索取）',INV&&codeFmt(INV),'text','autocomplete="off" autocapitalize="characters" placeholder="例如 K7M2-9QXF"')}${F('n_shop','店名','','text','maxlength="40"')}${F('n_trip','首頁標題，例如「東京連線代購」','','text','maxlength="60"')}${F('n_rate','日圓匯率（1 日圓＝多少台幣）','','number','min="0" step="any" inputmode="decimal" placeholder="例如 0.21"')}<div class="two">${F('n_jp','海外代購費 %','20','number','min="0" step="any"')}${F('n_tw','台灣代購費 %','10','number','min="0" step="any"')}</div><button class="b red">開張</button></form>`)}
 function render(){
   if(phase!=='ready')return gate();
   const h=view0(),own=user&&D.set.owner===user.uid,todo=D.orders.filter(o=>['ask','new'].includes(o.status)).length,tb=CUST?0:lines().reduce((s,g)=>s+g.need-g.got,0),cn=CUST?cartOK().reduce((s,c)=>s+c.qty,0):0;
   document.title=D.set.shop;$('#shopname').textContent=D.set.shop;
   $('#seg').innerHTML=CUST?(own?'<a href="./">回管理端</a>':''):`<a href="#" data-a="share" class="on">分享</a><a href="?s=${sid}">看賣場</a><a href="#" data-a="logout">登出</a>`;
-  $('#tabs').innerHTML=(CUST?[['shop','商品'],['track','查訂單']]:[['orders','訂單',todo],['buy','採購',tb],['goods','商品'],['money','帳務'],['help','說明']]).map(([k,t,n])=>`<a href="#${k}" class="${k===h?'on':''}" ${k===h?'aria-current="page"':''}>${t}${n?`<i>${n}</i>`:''}</a>`).join('')+(CUST?`<a href="#shop" class="cart" data-a="cart">購物車${cn?`<i>${cn}</i>`:''}</a>`:'');
+  $('#tabs').innerHTML=(CUST?[['shop','商品'],['track','查訂單']]:[['orders','訂單',todo],['buy','採購',tb],['goods','商品'],['money','帳務'],['help','說明'],...(isAdmin()?[['invite','邀請碼']]:[])]).map(([k,t,n])=>`<a href="#${k}" class="${k===h?'on':''}" ${k===h?'aria-current="page"':''}>${t}${n?`<i>${n}</i>`:''}</a>`).join('')+(CUST?`<a href="#shop" class="cart" data-a="cart">購物車${cn?`<i>${cn}</i>`:''}</a>`:'');
   $('#hero').innerHTML='';R[h]();if(CUST&&!own)v.insertAdjacentHTML('beforeend','<p class="demo" style="margin-top:36px"><a href="./" style="color:inherit">我也要開代購賣場</a></p>')}
 const cats=x=>{const c=$('.cats'),b=c.querySelector('.on');c.scrollLeft=x;if(b){const l=b.offsetLeft-c.offsetLeft;if(l<c.scrollLeft+16||l+b.offsetWidth>c.scrollLeft+c.clientWidth-40)c.scrollLeft=l-c.clientWidth/2+b.offsetWidth/2}};
 const A={
@@ -291,6 +304,8 @@ const A={
   async forgot(){const m=$('#a_mail').value.trim();if(!m){toast('先填 Email，再按忘記密碼');return $('#a_mail').focus()}try{await sendPasswordResetEmail(auth,m);toast('如果這個 Email 有註冊，重設信會寄到信箱')}catch(e){toast(authErr(e))}},
   async logout(){await signOut(auth);location.hash='';},
   share(){const u=link(),t=`${D.set.shop}${D.set.trip?'｜'+D.set.trip:''}\n${u}`;open('分享賣場',`<p>把這個連結傳給客人，不用註冊就能下單。</p><label>賣場連結<input id="z_link" readonly value="${esc(u)}"></label><div class="row"><button class="b red" type="button" data-a="copylink" style="flex:1">複製連結</button><a class="b" style="flex:1" target="_blank" rel="noopener" href="https://line.me/R/share?text=${encodeURIComponent(t)}">用 LINE 傳</a>${navigator.share?'<button class="b" type="button" data-a="sysshare" style="flex:1">其他方式</button>':''}</div>${D.products.some(p=>p.on)?'':'<p class="mut">目前還沒有上架商品，建議先上架再分享。</p>'}`)},
+  invcopy(b){const c=b.dataset.id;navigator.clipboard.writeText(`邀請你開一間代購賣場！\n邀請碼：${codeFmt(c)}\n打開連結，用 Email 註冊就能開店：\n${location.origin+location.pathname}?i=${c}`).then(()=>toast('已複製邀請，可以貼到 LINE'),()=>toast('無法複製，請再試一次'))},
+  async invdel(b){const w=writeBatch(db);w.delete(doc(db,'dgInvites',b.dataset.id));try{await w.commit();toast(`${codeFmt(b.dataset.id)} 已作廢`)}catch(e){fail(e)}},
   copylink(){navigator.clipboard.writeText(link()).then(()=>toast('已複製賣場連結'),()=>{$('#z_link').select();toast('請長按連結複製')})},
   sysshare(){navigator.share({title:D.set.shop,url:link()}).catch(()=>{})},
   where(b){ui.where=b.dataset.id;const x=$('.cats').scrollLeft;shop();cats(x)},view(b){view(byId(b.dataset.id))},cart(){cartV()},
@@ -343,10 +358,13 @@ document.addEventListener('submit',async e=>{e.preventDefault();const g=id=>docu
   if(e.target.id==='setf'){if(!(num(g('s_rate'))>0))return toast('請填寫匯率');change('設定已儲存',()=>{D.set={...D.set,open:g('s_open')==='1',shop:g('s_shop').slice(0,40)||D.set.shop,trip:g('s_trip').slice(0,60),cutoff:g('s_cut'),rate:num(g('s_rate')),fx:Object.fromEntries(Object.entries(D.set.fx).map(([c,x])=>[c,num(g('s_fx_'+c))||x])),feeJP:num(g('s_jp')),feeTW:num(g('s_tw')),pay:g('s_pay').slice(0,500)};draft={}});render()}
   if(e.target.id==='authf'){const m=g('a_mail'),pw=document.getElementById('a_pw').value,b=e.target.querySelector('.red');if(!m||!pw)return toast('請填寫 Email 和密碼');b.disabled=true;
     try{await(mode==='up'?createUserWithEmailAndPassword:signInWithEmailAndPassword)(auth,m,pw);draft={}}catch(x){b.disabled=false;toast(authErr(x))}}
-  if(e.target.id==='openf'){if(!g('n_shop'))return toast('請填寫店名');if(!(num(g('n_rate'))>0))return toast('請填寫匯率');const b=e.target.querySelector('.red');b.disabled=true;
+  if(e.target.id==='invf'){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',c=[...crypto.getRandomValues(new Uint8Array(8))].map(x=>a[x%a.length]).join(''),b=e.target.querySelector('.red'),note=g('n_note').slice(0,40);b.disabled=true;
+    try{delete draft.n_note;document.getElementById('n_note').value='';await setDoc(doc(db,'dgInvites',c),{at:Date.now(),note,used:'',usedAt:0,by:'',name:''});toast(`已產生 ${codeFmt(c)}`)}catch(x){fail(x)}finally{b.disabled=false}}
+  if(e.target.id==='openf'){const code=isAdmin()?'':g('n_code').toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/0/g,'O').replace(/1/g,'I');if(!isAdmin()&&!/^[A-Z2-9]{8}$/.test(code)){toast('請輸入 8 個字的邀請碼');return document.getElementById('n_code').focus()}
+    if(!g('n_shop'))return toast('請填寫店名');if(!(num(g('n_rate'))>0))return toast('請填寫匯率');const b=e.target.querySelector('.red');b.disabled=true;
     const a='abcdefghjkmnpqrstuvwxyz23456789',id=[...crypto.getRandomValues(new Uint8Array(8))].map(x=>a[x%a.length]).join(''),w=writeBatch(db),t=Date.now();
-    w.set(doc(db,'dgShops',id),{owner:user.uid,shop:g('n_shop').slice(0,40),trip:g('n_trip').slice(0,60),cutoff:'',pay:'',rate:num(g('n_rate')),open:true,at:t});w.set(doc(db,'dgUsers',user.uid),{shop:id,at:t});w.set(doc(db,'dgShops',id,'private','settings'),{feeJP:num(g('n_jp')),feeTW:num(g('n_tw')),places:null});
-    try{await w.commit();draft={};enter()}catch(x){b.disabled=false;fail(x)}}
+    w.set(doc(db,'dgShops',id),{owner:user.uid,shop:g('n_shop').slice(0,40),trip:g('n_trip').slice(0,60),cutoff:'',pay:'',rate:num(g('n_rate')),open:true,at:t});w.set(doc(db,'dgUsers',user.uid),code?{shop:id,at:t,invite:code}:{shop:id,at:t});if(code)w.set(doc(db,'dgInvites',code),{used:id,usedAt:t,by:user.uid,name:g('n_shop').slice(0,40)},{mergeFields:['used','usedAt','by','name']});w.set(doc(db,'dgShops',id,'private','settings'),{feeJP:num(g('n_jp')),feeTW:num(g('n_tw')),places:null});
+    try{await w.commit();draft={};if(INV)history.replaceState(null,'',location.pathname);enter()}catch(x){b.disabled=false;if(code&&/permission|not-found/.test(x?.code||'')){console.error(x);toast('邀請碼不正確，或已經被用過')}else fail(x)}}
 });
 document.addEventListener('input',e=>{const t=e.target;
   if(t.name==='o_by'){ui.by=t.value;store.set('dg-by',t.value);$('#ol').innerHTML=ordersHTML()}
@@ -368,7 +386,7 @@ addEventListener('hashchange',()=>{if(dlg.open)dlg.close();render();scrollTo(0,0
 function authErr(e){return{'auth/invalid-email':'Email 格式不正確','auth/email-already-in-use':'這個 Email 已經註冊過，請直接登入','auth/weak-password':'密碼至少要 6 個字','auth/invalid-credential':'Email 或密碼不正確','auth/wrong-password':'Email 或密碼不正確','auth/user-not-found':'Email 或密碼不正確','auth/too-many-requests':'試太多次了，請稍後再試','auth/network-request-failed':'連線失敗，請檢查網路','auth/operation-not-allowed':'Firebase 還沒開啟 Email／密碼登入'}[e?.code]||'沒有成功，請再試一次'}
 async function enter(){phase='load';render();
   try{const s=await getDoc(doc(db,'dgUsers',user.uid));if(!s.exists()){phase='open';return render()}
-    sid=s.data().shop;listen(['shop','priv','products','costs','orders','ocosts'])}catch(e){console.error(e);phase='error';render()}}
+    sid=s.data().shop;listen(['shop','priv','products','costs','orders','ocosts']);watchInvites()}catch(e){console.error(e);phase='error';render()}}
 render();
 if(CUST){if(/^[a-z0-9]{8}$/.test(SID)){listen(['shop','products']);mine.forEach(watch)}else{phase='gone';render()}}
-onAuthStateChanged(auth,u=>{user=u;if(CUST)return void(phase==='ready'&&!typing()&&render());if(u)enter();else{subs.forEach(f=>f());subs=[];if(dlg.open)dlg.close();phase='auth';render()}});
+onAuthStateChanged(auth,u=>{user=u;if(CUST)return void(phase==='ready'&&!typing()&&render());if(u)enter();else{subs.forEach(f=>f());subs=[];invites=null;if(dlg.open)dlg.close();phase='auth';render()}});
