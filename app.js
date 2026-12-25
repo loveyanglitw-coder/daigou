@@ -108,7 +108,7 @@ function costOf(o){return o.items.reduce((a,i)=>a+i.qty*(i.cost*i.rate+i.freight
 const due=o=>tot(o)-num(o.paid);
 
 let cart=arr(store.get(CART)),mine=arr(store.get(MINE));
-let ui={q:'',where:'',os:'',oq:'',range:'month',look:''},undo=null,ed=null,edNew=false,pe=null,draft={},tt;
+let ui={q:'',where:'',os:'',oq:'',range:'month',look:'',help:['price']},undo=null,ed=null,edNew=false,pe=null,draft={},tt;
 function toast(t,u){undo=u||null;const e=$('#toast');(dlg.open?dlg:document.body).append(e);e.innerHTML=`<span>${esc(t)}</span>${u?'<button data-a="undo">復原</button>':''}`;e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,u?7000:3200)}
 function change(t,fn){fn();const b=sync();toast(t,b.length?b:null);render()}
 
@@ -216,9 +216,30 @@ function money(){
   ${a.length?`<h2>每張訂單賺多少</h2><p class="mut" style="margin-bottom:8px">長條是商品收入，紅色部分是利潤。只算已確認的訂單，寄送運費代收代付不列入。</p>${a.map(o=>{const g=goods(o),c=costOf(o);return`<div class="bar"><span>${esc(o.name)}</span><div><i style="width:${Math.min(c,g)/mx*100}%"></i><i style="width:${Math.max(0,g-c)/mx*100}%"></i></div><span class="n ${g-c<0?'redt':''}">${nt(g-c)}</span></div>`}).join('')}`:'<div class="empty">這段期間沒有已確認的訂單。</div>'}
   <form class="sec" id="setf" novalidate><h2>匯率與賣場設定</h2><p class="mut">改匯率後，自動售價和用外幣訂的售價會重新計算；已成立的訂單金額不變。</p><div class="np" style="margin:14px 0 0"><h3>幣別與匯率</h3><p class="mut">登錄後，商品可以用這個幣別填買價和售價，客人的付款幣別選單也會自動出現。</p><div style="margin-top:10px">${F('s_rate','日幣匯率（1 日圓＝多少台幣）',s.rate,'number','min="0" step="any" inputmode="decimal"')}</div>${Object.entries(s.fx).map(([c,x])=>`<div class="wh" style="margin-top:10px">${F('s_fx_'+c,`${curName(c)}匯率（1 ${CURS[c][3]}＝多少台幣）`,x,'number','min="0" step="any" inputmode="decimal"')}<button type="button" class="b txt redt" data-a="rmfx" data-id="${c}" aria-label="刪除${curName(c)}">刪除</button></div>`).join('')}<div class="fxadd"><label>新增幣別<select id="nf_cur">${Object.keys(CURS).filter(c=>!regs().includes(c)).map(c=>`<option value="${c}">${curName(c)}</option>`).join('')}</select></label><label>1 單位＝多少台幣<input id="nf_rate" type="number" min="0" step="any" inputmode="decimal"></label><button type="button" class="b dark" data-a="addfx">新增</button></div></div><div class="g2" style="margin:14px 0">${F('s_jp','海外代購費 %',s.feeJP,'number','min="0" step="any"')}${F('s_tw','台灣代購費 %',s.feeTW,'number','min="0" step="any"')}${S('s_open','賣場狀態',[['1','接單中'],['0','暫停接單']],s.open?'1':'0')}${F('s_shop','店名',s.shop)}${F('s_trip','首頁標題',s.trip)}${F('s_cut',Object.keys(s.fx).length?'海外商品收單日':'日本商品收單日',s.cutoff,'date')}</div>${T('s_pay','付款說明（有連結的人都看得到，匯款帳號建議用 LINE 傳）',s.pay)}<div class="row" style="margin-top:14px"><button class="b red">儲存設定</button></div></form>`}
 
+/* 使用說明：公式和例子直接用目前的設定計算，改了公式要一起改這裡 */
+function help(){
+  const s=D.set,n2=x=>(+x.toFixed(2)).toLocaleString('en-US'),ex={cur:'JPY',pc:'JPY',cost:1000,costT:null,freight:10,price:null,priceJ:null},
+    a=ex.cost*s.rate,b=a*(1+s.feeJP/100),c=b+ex.freight,p=auto(ex,s),fx=Object.entries(s.fx),li=x=>`<ul>${x.map(t=>`<li>${t}</li>`).join('')}</ul>`,ol=x=>`<ol>${x.map(t=>`<li>${t}</li>`).join('')}</ol>`;
+  const sec=[
+  ['price','售價怎麼算',`<p>新增商品時，售價兩格都留空，就用這個公式自動算：</p>
+    <p class="fml">售價 ＝ 台幣買價 ×（1 ＋ 代購費 %）＋ 每件分攤運費<br>最後無條件進位到 10 元</p>
+    ${li(['<b>台幣買價</b>：外幣買價 × 匯率。自己填了台幣買價，就用你填的金額。',`<b>代購費</b>：海外商品 ${n2(s.feeJP)}%，台灣商品 ${n2(s.feeTW)}%，在「帳務」修改。只填台幣買價的商品算台灣商品。`,'<b>每件分攤運費</b>：國際運費或行李費平均到每件的金額，沒填就是 0。'])}
+    <h3>用你目前的設定算一次</h3><p>買價 ¥1,000、分攤運費 $10：</p>
+    <div class="calc"><span>換成台幣</span><span>1,000 × ${n2(s.rate)===String(s.rate)?n2(s.rate):s.rate}</span><b>${n2(a)}</b><span>加代購費 ${n2(s.feeJP)}%</span><span>${n2(a)} × ${n2(1+s.feeJP/100)}</span><b>${n2(b)}</b><span>加分攤運費</span><span>${n2(b)} ＋ 10</span><b>${n2(c)}</b><span>進位到 10 元</span><span></span><b class="redt">${nt(p)}</b><span>每件賺</span><span>${n2(p)} − ${n2(a)} − 10</span><b class="okt">${nt(p-a-10)}</b></div>
+    <h3>自己訂價</h3>${li(['填<b>外幣售價</b>：台幣用匯率換算，不足 1 元進位。之後改匯率，台幣售價會跟著變。','填<b>台幣售價</b>：台幣固定不變，外幣售價跟著匯率變。','想改回自動計算，把售價清空就好。'])}
+    <h3>沒有自動算進去的費用</h3><p>刷卡海外手續費、當地消費稅和匯差。買價請填含稅價；刷卡的話，把實際扣款金額填在台幣買價，手續費就會算進去。</p>`],
+  ['start','第一次使用',ol(['到「帳務」確認匯率和代購費，填好首頁標題和收單日，按「儲存設定」。','到「商品」按「新增商品」，填名稱、買價，加上照片。','按最上方的「分享」，把賣場連結傳給客人。連結固定不變，每位客人給一次就好。','客人下單後，到「訂單」按「確認訂單」。','出門採購時打開「採購」，買到就按 ＋。'])],
+  ['order','訂單怎麼處理',`${li(['<b>待報價</b>：客人許願的商品。按「報價」填售價和買價，存檔後變成待確認。','<b>待確認</b>：客人剛送出。按「確認訂單」後才會進入採購清單和帳務。','<b>待採購 → 已買到</b>：採購清單全部買齊，會自動變成已買到。','<b>已出貨 → 已完成</b>：按訂單上的按鈕往下一步，客人查訂單會即時看到。'])}<p>LINE 上收到的訂單，可以按「新增訂單」自己加。看到「金額和目前售價不同」的紅字，請先核對金額再確認。</p>`],
+  ['pay','怎麼記錄收款',`${ol(['在訂單按「明細」，找到「已收金額（台幣）」。','按「收一半訂金」、「已付清」，或自己輸入金額。','按「儲存」。'])}${li(['分次收款要填<b>累計總數</b>：先收 500，再收 500，要改成 1000。','收到外幣時，填換算後的台幣金額。','「訂單」篩選列最後的「未收齊」，可以只看還沒付完的客人。'])}`],
+  ['buy','採購清單',li(['相同商品和款式會自動加總，並列出是哪些客人要的。','先下單的客人優先分到貨。','當地價格不同時，改「實際買價」，利潤會重新計算，客人的金額不變。'])],
+  ['money','帳務數字的意思',`${li(['<b>商品收入</b>：售價 × 數量，不含寄給客人的運費。','<b>成本</b>：買價換成台幣，加上每件分攤運費。','<b>利潤</b>：商品收入 − 成本。','<b>還沒收的錢</b>：訂單總計 − 已收金額，這裡包含運費。'])}<p>只計算已確認的訂單；待報價、待確認和已取消的不算。訂單成立後，再改商品售價不會影響它的金額。</p>`],
+  ['cur','幣別和匯率',`<p>目前登錄：1 日圓 ＝ ${s.rate} 台幣${fx.map(([k,x])=>`、1 ${CURS[k][3]} ＝ ${x} 台幣`).join('')}。</p>${li(['在「帳務」的「幣別與匯率」新增其他幣別，新增商品時就能選。','客人結帳可以選台幣，或購物車裡商品顯示的外幣。','匯率不會自動更新，請在開團前自己改。','訂單會記住下單當時的付款換算匯率，之後改匯率不影響舊訂單。'])}`],
+  ['shop','客人那邊看到什麼',li(['不用註冊，填姓名和手機就能下單。','看得到售價、收單日和付款說明；看不到買價、代購費和其他客人的訂單。','用訂單編號加下單時的手機，可以查進度和待付金額。','過了收單日，海外商品會停止下單，台灣商品和許願還可以送出。','想全部停止接單，到「帳務」把賣場狀態改成「暫停接單」。','沒有庫存上限，商品賣完請自己按「下架」。'])]];
+  v.innerHTML=`<h1>使用說明</h1><div class="help">${sec.map(([k,t,h])=>`<details data-h="${k}" ${ui.help.includes(k)?'open':''}><summary>${t}</summary><div>${h}</div></details>`).join('')}</div>`}
+
 /* ========= 畫面切換與操作 ========= */
-const R={shop,track,orders,buy,goods:goodsAdmin,money};
-const VIEWS=CUST?['shop','track']:['orders','buy','goods','money'];
+const R={shop,track,orders,buy,goods:goodsAdmin,money,help};
+const VIEWS=CUST?['shop','track']:['orders','buy','goods','money','help'];
 const view0=()=>{const h=location.hash.slice(1);return VIEWS.includes(h)?h:VIEWS[0]};
 const link=()=>location.origin+location.pathname+'?s='+sid;
 const box=(h,t,x='')=>`<div class="gate"><h1>${h}</h1><p style="margin:12px 0 20px">${t}</p>${x}</div>`;
@@ -235,7 +256,7 @@ function render(){
   const h=view0(),own=user&&D.set.owner===user.uid,todo=D.orders.filter(o=>['ask','new'].includes(o.status)).length,tb=CUST?0:lines().reduce((s,g)=>s+g.need-g.got,0),cn=CUST?cartOK().reduce((s,c)=>s+c.qty,0):0;
   document.title=D.set.shop;$('#shopname').textContent=D.set.shop;
   $('#seg').innerHTML=CUST?(own?'<a href="./">回管理端</a>':''):`<a href="#" data-a="share" class="on">分享</a><a href="?s=${sid}">看賣場</a><a href="#" data-a="logout">登出</a>`;
-  $('#tabs').innerHTML=(CUST?[['shop','商品'],['track','查訂單']]:[['orders','訂單',todo],['buy','採購',tb],['goods','商品'],['money','帳務']]).map(([k,t,n])=>`<a href="#${k}" class="${k===h?'on':''}" ${k===h?'aria-current="page"':''}>${t}${n?`<i>${n}</i>`:''}</a>`).join('')+(CUST?`<a href="#shop" class="cart" data-a="cart">購物車${cn?`<i>${cn}</i>`:''}</a>`:'');
+  $('#tabs').innerHTML=(CUST?[['shop','商品'],['track','查訂單']]:[['orders','訂單',todo],['buy','採購',tb],['goods','商品'],['money','帳務'],['help','說明']]).map(([k,t,n])=>`<a href="#${k}" class="${k===h?'on':''}" ${k===h?'aria-current="page"':''}>${t}${n?`<i>${n}</i>`:''}</a>`).join('')+(CUST?`<a href="#shop" class="cart" data-a="cart">購物車${cn?`<i>${cn}</i>`:''}</a>`:'');
   $('#hero').innerHTML='';R[h]();if(CUST&&!own)v.insertAdjacentHTML('beforeend','<p class="demo" style="margin-top:36px"><a href="./" style="color:inherit">我也要開代購賣場</a></p>')}
 const cats=x=>{const c=$('.cats'),b=c.querySelector('.on');c.scrollLeft=x;if(b){const l=b.offsetLeft-c.offsetLeft;if(l<c.scrollLeft+16||l+b.offsetWidth>c.scrollLeft+c.clientWidth-40)c.scrollLeft=l-c.clientWidth/2+b.offsetWidth/2}};
 const A={
@@ -305,6 +326,7 @@ document.addEventListener('change',e=>{const t=e.target;
   if(t.id==='p_img'&&t.files[0]){const u=URL.createObjectURL(t.files[0]),im=new Image();im.onload=()=>{const k=Math.min(1,640/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);readP();let q=.75;do pe.img=c.toDataURL('image/jpeg',q);while(pe.img.length>250000&&(q-=.12)>.2);URL.revokeObjectURL(u);$('#pp').innerHTML=pic(pe)};im.onerror=()=>toast('這張圖片無法讀取，請改用 JPG 或 PNG');im.src=u}});
 dlg.addEventListener('close',()=>document.body.append($('#toast')));
 df.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();if(e.target.id==='np_new'&&!e.isComposing)A.addplace()}});
+document.addEventListener('toggle',e=>{const k=e.target.dataset?.h;if(k)ui.help=e.target.open?[...new Set([...ui.help,k])]:ui.help.filter(x=>x!==k)},true);
 addEventListener('hashchange',()=>{if(dlg.open)dlg.close();render();scrollTo(0,0)});
 
 /* ========= 登入與啟動 ========= */
