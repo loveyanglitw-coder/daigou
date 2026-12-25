@@ -2,7 +2,7 @@
    網址沒有 ?s= ：賣家登入與管理端；網址有 ?s=賣場代碼 ：該賣場的客人端 */
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,sendPasswordResetEmail,signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import {getFirestore,doc,collection,getDoc,setDoc,onSnapshot,writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import {getFirestore,doc,collection,getDoc,setDoc,onSnapshot,writeBatch,query,where} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 
 const FIREBASE_CONFIG={apiKey:"AIzaSyDwzvHQRrAOOlmIFHs8MR-d600PnfxDRm0",authDomain:"xinglv-trip.firebaseapp.com",projectId:"xinglv-trip",storageBucket:"xinglv-trip.firebasestorage.app",messagingSenderId:"235926451827",appId:"1:235926451827:web:3e3ee0658b3bc44a2b5c06"};
 /* 取名 daigou：登入狀態和旅遊規劃 App 分開，互不影響 */
@@ -41,6 +41,33 @@ const payBy=o=>o.way?`${curName(o.payCur||'TWD')}${o.way}`:'';
      orders/{id}            訂單（賣家，或知道編號＋手機的客人）
      ocosts/{id}            訂單成本與採購進度（只有賣家）
      private/settings       代購費、地點選單（只有賣家） */
+/* 照片另存成 products/ph-商品-版本（on:false、ts:-1，不會出現在商品清單），商品的 img 只記照片 ID。
+   照片內容不會變，下載過就存在這台裝置，換照片會換新 ID。 */
+const PH=/^ph-[a-z0-9]+-[a-z0-9]{6}$/,isPhoto=x=>typeof x==='string'&&/^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(x);
+const photoDoc=img=>({name:'photo',where:'',opts:[],img,desc:'',on:false,jp:false,price:0,pj:null,ts:-1});
+const newPhotoId=pid=>`ph-${pid}-${Math.random().toString(36).slice(2,8).padEnd(6,'0')}`;
+const pmem=new Map(),pwait=new Map();
+const idb=new Promise(ok=>{try{const q=indexedDB.open('daigou-photos',1);q.onupgradeneeded=()=>q.result.createObjectStore('p');q.onsuccess=()=>ok(q.result);q.onerror=q.onblocked=()=>ok(null)}catch{ok(null)}});
+const idbDo=async(mode,f)=>{const d=await idb;if(!d)return;return new Promise(ok=>{try{const q=f(d.transaction('p',mode).objectStore('p'));q.onsuccess=()=>ok(q.result);q.onerror=()=>ok()}catch{ok()}})};
+function keepPhoto(id,img){pmem.set(id,img);idbDo('readwrite',o=>o.put(img,sid+'/'+id))}
+/* 裝置上存太多時清空重來 */
+idbDo('readonly',o=>o.count()).then(n=>{if(n>600)idbDo('readwrite',o=>o.clear())});
+function getPhoto(id){
+  if(pmem.has(id))return Promise.resolve(pmem.get(id));
+  if(!pwait.has(id))pwait.set(id,(async()=>{let x=await idbDo('readonly',o=>o.get(sid+'/'+id));
+    if(isPhoto(x))pmem.set(id,x);else{x=(await getDoc(ref('products/'+id))).data()?.img;if(!isPhoto(x))return'';keepPhoto(id,x)}return x})().catch(e=>{console.error(e);return''}).finally(()=>pwait.delete(id)));
+  return pwait.get(id)}
+const see=new IntersectionObserver(a=>{for(const e of a)if(e.isIntersecting){const i=e.target;see.unobserve(i);getPhoto(i.dataset.ph).then(x=>{if(x)i.src=x})}},{rootMargin:'300px'});
+new MutationObserver(()=>{for(const i of document.querySelectorAll('img[data-ph]:not([data-w])')){i.dataset.w=1;see.observe(i)}}).observe(document.body,{childList:true,subtree:true});
+/* 換掉或刪掉的照片：過了可以復原的時間才真的刪 */
+const TRASH=()=>'dg-trash-'+sid;let photoNew=[];
+function trash(ids){if(!ids.length)return;store.set(TRASH(),[...new Set([...arr(store.get(TRASH())),...ids])]);setTimeout(sweep,12000)}
+async function sweep(){if(CUST||phase!=='ready')return;const a=arr(store.get(TRASH())).filter(x=>PH.test(x)),use=new Set(D.products.map(p=>p.img)),del=a.filter(x=>!use.has(x));store.set(TRASH(),[]);
+  if(del.length)try{await commit(del.map(x=>['products/'+x,null]))}catch(e){console.error(e);store.set(TRASH(),del)}}
+/* 舊商品的照片原本和資料存在一起，賣家打開時自動搬一次 */
+let moved=false;
+async function movePhotos(){if(CUST||moved)return;moved=true;const a=[...raw.products].filter(([,d])=>isPhoto(d.img));
+  for(let i=0;i<a.length;i+=10){const ops=[];for(const[pid,d]of a.slice(i,i+10)){const id=newPhotoId(pid);keepPhoto(id,d.img);ops.push(['products/'+id,photoDoc(d.img)],['products/'+pid,{img:id},true])}try{await commit(ops)}catch(e){console.error(e);return}}}
 const str=(x,n)=>typeof x==='string'?x.slice(0,n):'',arr=x=>Array.isArray(x)?x:[],has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const nul=x=>x==null?null:num(x),cur=x=>has(CURS,x)?x:'JPY';
 const fxOf=x=>Object.fromEntries(Object.entries(x&&typeof x==='object'?x:{}).filter(([k,n])=>has(CURS,k)&&k!=='TWD'&&k!=='JPY'&&num(n)>0).map(([k,n])=>[k,num(n)]).sort((a,b)=>a[0]<b[0]?-1:1));
@@ -54,7 +81,7 @@ function curs(d,c){if(c){const b=cur(c.cur);return{cur:b,pc:b==='TWD'?b:has(CURS
   const x=typeof d.jp==='string'?has(CURS,d.jp)?d.jp:'TWD':d.jp?'JPY':'TWD';return{cur:x,pc:x}}
 /* 舊資料：台灣商品若曾用外幣訂價，換成台幣售價 */
 const twFix=(p,pc)=>{if(p.cur==='TWD'&&p.priceJ!=null){p.price=up(p.priceJ*rateIn(has(CURS,pc)&&pc!=='TWD'?pc:'JPY'));p.priceJ=null}return p};
-const prodOf=(id,d,c)=>twFix({id,name:str(d.name,100),where:str(d.where,20),opts:arr(d.opts).map(x=>str(x,40)).filter(Boolean).slice(0,50),img:/^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(d.img)?d.img:'',desc:str(d.desc,1000),on:d.on===true,ts:num(d.ts),
+const prodOf=(id,d,c)=>twFix({id,name:str(d.name,100),where:str(d.where,20),opts:arr(d.opts).map(x=>str(x,40)).filter(Boolean).slice(0,50),img:isPhoto(d.img)||PH.test(d.img)?d.img:'',desc:str(d.desc,1000),on:d.on===true,ts:num(d.ts),
   ...curs(d,c),cost:num(c?.cost),costT:nul(c?.costT),freight:num(c?.freight),price:c?nul(c.price):num(d.price),priceJ:c?nul(c.priceJ):curs(d).cur!=='TWD'?nul(d.pj):null},c?.pc);
 function orderOf(id,d,c){return{id,no:str(d.no,10),name:str(d.name,40)||'未填姓名',phone:str(d.phone,25),line:str(d.line,60),note:str(d.note,500),fee:num(d.fee),paid:num(d.paid),way:WAY.includes(d.way)?d.way:'',payCur:has(CURS,d.payCur)?d.payCur:'TWD',payRate:num(d.payRate),status:has(ST,d.status)?d.status:'new',at:Math.min(num(d.at),864e13),track:str(d.track,60),manual:d.manual===true,
   items:arr(d.items).slice(0,60).map((x,k)=>{const p=D.products.find(p=>p.id===x?.pid),z=arr(c?.items)[k]||(p?{cost:p.cost,cur:p.cur,rate:rateOf(p),freight:p.freight,where:p.where}:{where:'許願商品'}),qty=Math.max(1,Math.min(999,Math.round(num(x?.qty))));
@@ -72,7 +99,8 @@ const fail=e=>{console.error(e);toast(/permission/.test(e?.code||'')?'沒有權�
 async function commit(ops){for(let i=0;i<ops.length;i+=300){const b=writeBatch(db);for(const[p,val,merge]of ops.slice(i,i+300))val===null?b.delete(ref(p)):merge?b.set(ref(p),val,{mergeFields:Object.keys(val)}):b.set(ref(p),val);await b.commit()}}
 /* 只把有變動的文件和欄位寫回雲端，並回傳復原用的內容 */
 function sync(){
-  const now=docsOf(),ops=[],back=[];
+  const now=docsOf(),ops=[],back=[],imgs=m=>[...m].filter(([p])=>p.startsWith('products/')).map(([,d])=>d.img).filter(x=>PH.test(x));
+  for(const[id,img]of photoNew)ops.push(['products/'+id,photoDoc(img)]);trash([...photoNew.map(x=>x[0]),...imgs(base).filter(x=>!imgs(now).includes(x))]);photoNew=[];
   for(const[p,n]of now){const b=base.get(p),newCost=p.startsWith('ocosts/')&&!raw.ocosts.has(p.slice(7));
     if(!b){ops.push([p,n]);back.push([p,null])}
     else if(newCost){if(!same(b,n)||!same(base.get('orders/'+p.slice(7)),now.get('orders/'+p.slice(7)))){ops.push([p,n]);back.push([p,b])}}
@@ -87,11 +115,11 @@ const typing=()=>{const a=document.activeElement;return a&&v.contains(a)&&/^(INP
 function refresh(){rebuild();if(typing()){later=true;return}render();placeV()}
 document.addEventListener('focusout',()=>setTimeout(()=>{if(later&&!typing()){later=false;render()}},250));
 function listen(names){subs.forEach(f=>f());subs=[];const wait=new Set(names),
-  got=n=>{wait.delete(n);if(!wait.size){phase='ready';refresh()}},bad=e=>{console.error(e);if(phase!=='ready'){phase='error';render()}};
+  got=n=>{wait.delete(n);if(!wait.size){const first=phase!=='ready';phase='ready';refresh();if(first&&!CUST){movePhotos();sweep()}}},bad=e=>{console.error(e);if(phase!=='ready'){phase='error';render()}};
   /* 還沒連上伺服器時收到的空資料不能當真 */
   const early=(n,s)=>wait.has(n)&&s.metadata?.fromCache&&(phase='error',render(),true);
   for(const n of names)subs.push(n==='shop'?onSnapshot(ref(''),s=>{if(early(n,s))return;if(!s.exists()){phase='gone';return render()}raw.shop=s.data();got(n)},bad):n==='priv'?onSnapshot(ref('private/settings'),s=>{if(early(n,s))return;raw.priv=s.data()||null;got(n)},bad)
-    :onSnapshot(collection(db,'dgShops',sid,n),q=>{if(early(n,q))return;raw[n]=new Map(q.docs.map(d=>[d.id,d.data()]));got(n)},bad))}
+    :onSnapshot(n==='products'?query(collection(db,'dgShops',sid,n),CUST?where('on','==',true):where('ts','>=',0)):collection(db,'dgShops',sid,n),q=>{if(early(n,q))return;raw[n]=new Map(q.docs.map(d=>[d.id,d.data()]));got(n)},bad))}
 const digits=s=>String(s||'').replace(/\D/g,'');
 async function orderId(no,phone){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(`${sid}|${no}|${digits(phone)}`));return[...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join('').slice(0,40)}
 /* 客人端：追蹤這台裝置下過的訂單 */
@@ -120,7 +148,7 @@ function change(t,fn){fn();const b=sync();toast(t,b.length?b:null);render()}
 
 /* ========= 商品圖 ========= */
 const BOX=['#e4dfcf','<path d="M50 80l50-24 50 24v58l-50 26-50-26z" fill="#c59a62"/><path d="M100 106l50-26v58l-50 26z" fill="#a67c47"/><path d="M50 80l50-24 50 24-50 26z" fill="#dcb67f"/>'];
-const pic=p=>p?.img&&/^data:image\//.test(p.img)?`<img src="${esc(p.img)}" alt="${esc(p.name)}">`:(([c,s])=>`<svg viewBox="0 0 200 200" aria-hidden="true"><path d="M0 0h200v200H0z" fill="${c}"/><path d="M0 160h200v40H0z" fill="#0002"/>${s}</svg>`)(BOX);
+const pic=p=>p?.img?(x=>`<img ${x?`src="${esc(x)}"`:`src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-ph="${esc(p.img)}"`} alt="${esc(p.name)}">`)(isPhoto(p.img)?p.img:pmem.get(p.img)):(([c,s])=>`<svg viewBox="0 0 200 200" aria-hidden="true"><path d="M0 0h200v200H0z" fill="${c}"/><path d="M0 160h200v40H0z" fill="#0002"/>${s}</svg>`)(BOX);
 const byId=id=>D.products.find(p=>p.id===id);
 const closed=p=>!D.set.open||p.cur!=='TWD'&&D.set.cutoff&&D.set.cutoff<ymd(new Date());
 
@@ -348,7 +376,7 @@ const A={
   rmfx(b){const c=b.dataset.id,n=D.products.filter(p=>p.cur===c||p.pc===c).length;if(n)return toast(`還有 ${n} 件商品用${curName(c)}，請先改掉再刪除`);delete draft['s_fx_'+c];change(`已刪除${curName(c)}`,()=>{const f={...D.set.fx};delete f[c];D.set.fx=f})},
   noimg(){readP();pe.img='';prodV()},
   savep(){readP();if(!pe.name){toast('請填寫商品名稱');return $('#p_name').focus()}if(!priceOf(pe)){toast('請填寫買價或售價');return $('#p_cost').focus()}
-    delete pe.man;delete pe.pm;delete pe.tw;change('商品已儲存',()=>{const k=D.products.findIndex(p=>p.id===pe.id);k<0?D.products.unshift(pe):D.products[k]=pe});dlg.close()},
+    delete pe.man;delete pe.pm;delete pe.tw;if(isPhoto(pe.img)){const id=newPhotoId(pe.id);photoNew=[[id,pe.img]];keepPhoto(id,pe.img);pe.img=id}change('商品已儲存',()=>{const k=D.products.findIndex(p=>p.id===pe.id);k<0?D.products.unshift(pe):D.products[k]=pe});dlg.close()},
   delp(){change('商品已刪除',()=>D.products=D.products.filter(p=>p.id!==pe.id));dlg.close()}
 };
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b){if(b.tagName==='A')e.preventDefault();A[b.dataset.a](b)}else if(e.target===dlg)dlg.close()});
@@ -389,4 +417,4 @@ async function enter(){phase='load';render();
     sid=s.data().shop;listen(['shop','priv','products','costs','orders','ocosts']);watchInvites()}catch(e){console.error(e);phase='error';render()}}
 render();
 if(CUST){if(/^[a-z0-9]{8}$/.test(SID)){listen(['shop','products']);mine.forEach(watch)}else{phase='gone';render()}}
-onAuthStateChanged(auth,u=>{user=u;if(CUST)return void(phase==='ready'&&!typing()&&render());if(u)enter();else{subs.forEach(f=>f());subs=[];invites=null;if(dlg.open)dlg.close();phase='auth';render()}});
+onAuthStateChanged(auth,u=>{user=u;if(CUST)return void(phase==='ready'&&!typing()&&render());if(u)enter();else{subs.forEach(f=>f());subs=[];invites=null;if(dlg.open)dlg.close();moved=false;phase='auth';render()}});
