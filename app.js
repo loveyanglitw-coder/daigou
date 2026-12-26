@@ -86,12 +86,12 @@ function curs(d,c){if(c){const b=cur(c.cur);return{cur:b,pc:b==='TWD'?b:has(CURS
 const twFix=(p,pc)=>{if(p.cur==='TWD'&&p.priceJ!=null){p.price=up(p.priceJ*rateIn(has(CURS,pc)&&pc!=='TWD'?pc:'JPY'));p.priceJ=null}return p};
 const prodOf=(id,d,c)=>twFix({id,name:str(d.name,100),where:str(d.where,20),opts:arr(d.opts).map(x=>str(x,40)).filter(Boolean).slice(0,50),img:isPhoto(d.img)||PH.test(d.img)?d.img:'',desc:str(d.desc,1000),on:d.on===true,ts:num(d.ts),
   ...curs(d,c),cost:num(c?.cost),costT:nul(c?.costT),freight:num(c?.freight),price:c?nul(c.price):num(d.price),priceJ:c?nul(c.priceJ):curs(d).cur!=='TWD'?nul(d.pj):null},c?.pc);
-function orderOf(id,d,c){return{id,no:str(d.no,10),name:str(d.name,40)||'未填姓名',phone:str(d.phone,25),line:str(d.line,60),note:str(d.note,500),fee:num(d.fee),paid:num(d.paid),way:WAY.includes(d.way)?d.way:'',payCur:has(CURS,d.payCur)?d.payCur:'TWD',payRate:num(d.payRate),status:has(ST,d.status)?d.status:'new',at:Math.min(num(d.at),864e13),track:str(d.track,60),manual:d.manual===true,
+function orderOf(id,d,c){return{id,no:str(d.no,10),name:str(d.name,40)||'未填姓名',phone:str(d.phone,25),line:str(d.line,60),note:str(d.note,500),fee:num(d.fee),paid:num(d.paid),way:WAY.includes(d.way)?d.way:'',payCur:has(CURS,d.payCur)?d.payCur:'TWD',payRate:num(d.payRate),status:has(ST,d.status)?d.status:'new',at:Math.min(num(d.at),864e13),track:str(d.track,60),manual:d.manual===true,by:d.by==='guest'?'guest':'',
   items:arr(d.items).slice(0,60).map((x,k)=>{const p=D.products.find(p=>p.id===x?.pid),z=arr(c?.items)[k]||(p?{cost:p.cost,cur:p.cur,rate:rateOf(p),freight:p.freight,where:p.where}:{where:'許願商品'}),qty=Math.max(1,Math.min(999,Math.round(num(x?.qty))));
     return{pid:str(x?.pid,40),name:str(x?.name,100),opt:str(x?.opt,40),link:str(x?.link,500),qty,price:num(x?.price),cost:num(z.cost),cur:cur(z.cur),rate:num(z.rate)||buyIn(cur(z.cur)),freight:num(z.freight),got:Math.min(qty,num(z.got)),where:str(z.where,20)||'其他'}})}}
 /* 把畫面上的資料拆成雲端文件 */
 const shopDoc=s=>({owner:s.owner,shop:s.shop,trip:s.trip,cutoff:s.cutoff,pay:s.pay,rate:s.rate,open:s.open,at:s.at,...(Object.keys(s.fx).length||raw.shop?.fx?{fx:{...s.fx}}:{})});
-const orderDoc=o=>({no:o.no,name:o.name,phone:o.phone,line:o.line,note:o.note,fee:o.fee,paid:o.paid,way:o.way||'',payCur:o.payCur||'TWD',payRate:o.payRate||rateIn(o.payCur||'TWD'),status:o.status,at:o.at,track:o.track||'',manual:!!o.manual,items:o.items.map(i=>({pid:i.pid,name:i.name,opt:i.opt,link:i.link||'',qty:i.qty,price:i.price}))});
+const orderDoc=o=>({no:o.no,name:o.name,phone:o.phone,line:o.line,note:o.note,fee:o.fee,paid:o.paid,way:o.way||'',payCur:o.payCur||'TWD',payRate:o.payRate||rateIn(o.payCur||'TWD'),status:o.status,at:o.at,track:o.track||'',manual:!!o.manual,...(o.by?{by:o.status==='cancel'?o.by:''}:{}),items:o.items.map(i=>({pid:i.pid,name:i.name,opt:i.opt,link:i.link||'',qty:i.qty,price:i.price}))});
 function docsOf(){const m=new Map([['',shopDoc(D.set)],['private/settings',{feeJP:D.set.feeJP,feeTW:D.set.feeTW,rateB:D.set.rateB,fxB:{...D.set.fxB},places:D.set.places?[...D.set.places]:null}]]);
   for(const p of D.products){m.set('products/'+p.id,{name:p.name,where:p.where,opts:[...p.opts],img:p.img,desc:p.desc,on:p.on,jp:p.cur==='TWD'?false:p.pc==='JPY'?true:p.pc,price:priceOf(p),pj:p.priceJ??null,ts:p.ts||0});
     m.set('costs/'+p.id,{cur:p.cur,pc:p.pc,cost:p.cost,costT:p.costT??null,freight:p.freight,price:p.price??null,priceJ:p.priceJ??null})}
@@ -146,7 +146,7 @@ function costOf(o){return o.items.reduce((a,i)=>a+i.qty*(i.cost*i.rate+i.freight
 const due=o=>tot(o)-num(o.paid);
 
 let cart=arr(store.get(CART)),mine=arr(store.get(MINE));
-let ui={q:'',where:'',os:'',oq:'',range:'month',look:'',help:['price'],st:'',by:store.get('dg-by')==='who'?'who':'no',an:'month',sort:'win',more:false,bf:['todo','done'].includes(store.get('dg-bf'))?store.get('dg-bf'):'',who:[]},undo=null,ed=null,edNew=false,pe=null,draft={},tt;
+let ui={q:'',where:'',os:'',oq:'',range:'month',look:'',cx:'',help:['price'],st:'',by:store.get('dg-by')==='who'?'who':'no',an:'month',sort:'win',more:false,bf:['todo','done'].includes(store.get('dg-bf'))?store.get('dg-bf'):'',who:[]},undo=null,ed=null,edNew=false,edWas='',pe=null,draft={},tt;
 function toast(t,u){undo=u||null;const e=$('#toast');(dlg.open?dlg:document.body).append(e);e.innerHTML=`<span>${esc(t)}</span>${u?'<button data-a="undo">復原</button>':''}`;e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,u?7000:3200)}
 function change(t,fn){fn();const b=sync();toast(t,b.length?b:null);render()}
 
@@ -192,9 +192,11 @@ async function add(o,b){
   try{Object.assign(o,{name:str(o.name,40),phone:str(o.phone,25),line:str(o.line,60),note:str(o.note,500)});o.items.forEach(i=>{i.name=str(i.name,100);i.link=str(i.link,500);i.qty=Math.min(999,i.qty)});o.id=await orderId(o.no,o.phone);await setDoc(ref('orders/'+o.id),orderDoc(o));mine=[o.id,...mine].slice(0,50);store.set(MINE,mine);raw.orders.set(o.id,orderDoc(o));rebuild();watch(o.id);return true}
   catch(e){console.error(e);toast(/permission/.test(e?.code||'')?'這個賣場目前無法接單，請聯絡賣家':'沒有送出成功，請再試一次');return false}
   finally{b.disabled=false;b.textContent=t}}
+/* 賣家確認前、還沒付款的訂單，客人可以自己取消（規則 dgCancelOk 也會擋） */
+const canCancel=o=>CUST&&['new','ask'].includes(o.status)&&!(o.paid>0);
 function trackHTML(o){
   const f=['new','ok','bought','sent','done'],i=f.indexOf(o.status),nm=['已送出','已確認','已買到','已出貨','已完成'];
-  return`<section class="tk"><div class="row sp"><h2>訂單 ${esc(o.no)}</h2><span class="mut">${new Date(o.at).toLocaleDateString('zh-TW')}</span></div>${i<0?`<p style="margin:10px 0"><span class="st ${o.status}">${ST[o.status]}</span></p>`:`<div class="steps">${nm.map((n,k)=>`<span class="${k<=i?'y':''}">${n}</span>`).join('')}</div>`}${o.items.map(x=>`<p>${esc(x.name)} ${esc(x.opt)} × ${x.qty}</p>`).join('')}${o.track?`<p class="mut" style="margin-top:6px">物流單號 ${esc(o.track)}</p>`:''}${o.status==='ask'?'':`<p style="margin-top:6px">總計 <b>${nt(tot(o))}</b>${o.fee?`（含運費 ${nt(o.fee)}）`:''}，已付 ${nt(o.paid)}${due(o)>0&&o.status!=='cancel'?`，<b class="redt">待付 ${nt(due(o))}${inCur(o,due(o))}</b>`:''}</p>${o.way?`<p class="mut">付款方式：${payBy(o)}</p>`:''}`}</section>`}
+  return`<section class="tk"><div class="row sp"><h2>訂單 ${esc(o.no)}</h2><span class="mut">${new Date(o.at).toLocaleDateString('zh-TW')}</span></div>${i<0?`<p style="margin:10px 0"><span class="st ${o.status}">${ST[o.status]}</span></p>`:`<div class="steps">${nm.map((n,k)=>`<span class="${k<=i?'y':''}">${n}</span>`).join('')}</div>`}${o.items.map(x=>`<p>${esc(x.name)} ${esc(x.opt)} × ${x.qty}</p>`).join('')}${o.track?`<p class="mut" style="margin-top:6px">物流單號 ${esc(o.track)}</p>`:''}${o.status==='ask'?'':`<p style="margin-top:6px">總計 <b>${nt(tot(o))}</b>${o.fee?`（含運費 ${nt(o.fee)}）`:''}，已付 ${nt(o.paid)}${due(o)>0&&o.status!=='cancel'?`，<b class="redt">待付 ${nt(due(o))}${inCur(o,due(o))}</b>`:''}</p>${o.way?`<p class="mut">付款方式：${payBy(o)}</p>`:''}`}${canCancel(o)?ui.cx===o.id?`<div class="np"><b>確定要取消訂單 ${esc(o.no)}？</b><p class="mut">取消後不能復原，要買的話請重新下單。</p><div class="row" style="margin-top:10px"><button class="b red" data-a="cxok" data-id="${esc(o.id)}">確定取消</button><button class="b" data-a="cx" data-id="">先不要</button></div></div>`:`<button class="b" style="margin-top:12px" data-a="cx" data-id="${esc(o.id)}">取消訂單</button>`:''}</section>`}
 function track(){
   const my=mine.map(id=>D.orders.find(o=>o.id===id)).filter(Boolean),f=D.orders.find(o=>o.id===ui.look);
   v.innerHTML=`<h1>查訂單</h1><form id="find" novalidate style="margin:18px 0 26px"><div class="g2">${F('t_no','訂單編號')}${F('t_phone','下單時的手機','','tel')}</div><button class="b dark" style="margin-top:12px">查詢</button></form>${f?trackHTML(f):''}${my.filter(o=>o!==f).map(trackHTML).join('')||(f?'':'<div class="empty">在這台裝置下的訂單會直接列在這裡。</div>')}`}
@@ -205,9 +207,9 @@ const NEXT={ask:'報價',new:'確認訂單',ok:'看採購清單',bought:'標記�
 const nextOf=o=>o.status==='sent'&&due(o)>0?'收款':NEXT[o.status];
 /* 客人送來的金額若和目前售價不同就提醒賣家（可能是剛改過價，也可能被竄改） */
 const odd=o=>!CUST&&o.status==='new'&&!o.manual&&!raw.ocosts.has(o.id)&&o.items.some(i=>{const p=byId(i.pid);return !p||p.name!==i.name||priceOf(p)!==i.price});
-const payT=o=>o.status==='ask'?'':due(o)<=0?'<span class="okt">已付清</span>':`<span class="redt">${o.paid>0?'尾款':'未付'} ${nt(due(o))}${inCur(o,due(o))}</span>`;
+const payT=o=>['ask','cancel'].includes(o.status)?'':due(o)<=0?'<span class="okt">已付清</span>':`<span class="redt">${o.paid>0?'尾款':'未付'} ${nt(due(o))}${inCur(o,due(o))}</span>`;
 const open$=o=>o.status!=='cancel'&&(o.status!=='done'||due(o)>0),owe=o=>['ask','cancel'].includes(o.status)?0:Math.max(0,due(o));
-const ocard=o=>`<article class="card"><div><h3>${esc(o.name)} <span class="st ${o.status}">${ST[o.status]}</span></h3><p class="mut">${esc(o.no)}，${new Date(o.at).toLocaleDateString('zh-TW',{month:'numeric',day:'numeric'})}${o.way?'，'+payBy(o):''}</p></div><div class="it">${o.items.map(i=>`${esc(i.name)}${i.opt?' '+esc(i.opt):''} × ${i.qty}`).join('、')}${o.note?`<p class="mut">備註：${esc(o.note)}</p>`:''}${odd(o)?'<p class="redt" style="font-size:14px;font-weight:700">金額和目前售價不同，確認前請核對</p>':''}</div><div class="tot">${o.status==='ask'?'<span class="mut">尚未報價</span>':`<span class="n">${nt(tot(o))}</span><p style="font-size:14px;font-weight:700">${payT(o)}</p>`}</div><div class="act"><button class="b" data-a="edit" data-id="${esc(o.id)}">明細</button>${nextOf(o)?`<button class="b dark" data-a="next" data-id="${esc(o.id)}">${nextOf(o)}</button>`:''}</div></article>`;
+const ocard=o=>`<article class="card"><div><h3>${esc(o.name)} <span class="st ${o.status}">${ST[o.status]}</span></h3><p class="mut">${esc(o.no)}，${new Date(o.at).toLocaleDateString('zh-TW',{month:'numeric',day:'numeric'})}${o.way?'，'+payBy(o):''}</p></div><div class="it">${o.items.map(i=>`${esc(i.name)}${i.opt?' '+esc(i.opt):''} × ${i.qty}`).join('、')}${o.note?`<p class="mut">備註：${esc(o.note)}</p>`:''}${o.status==='cancel'&&o.by?'<p class="mut">客人自己取消</p>':''}${odd(o)?'<p class="redt" style="font-size:14px;font-weight:700">金額和目前售價不同，確認前請核對</p>':''}</div><div class="tot">${o.status==='ask'?'<span class="mut">尚未報價</span>':`<span class="n">${nt(tot(o))}</span><p style="font-size:14px;font-weight:700">${payT(o)}</p>`}</div><div class="act"><button class="b" data-a="edit" data-id="${esc(o.id)}">明細</button>${nextOf(o)?`<button class="b dark" data-a="next" data-id="${esc(o.id)}">${nextOf(o)}</button>`:''}</div></article>`;
 function ordersHTML(){
   const q=ui.oq.trim().toLowerCase(),a=D.orders.filter(o=>(!ui.os||(ui.os==='due'?owe(o)>0:o.status===ui.os))&&(!q||(o.no+o.name+o.phone+o.line+o.items.map(i=>i.name).join()).toLowerCase().includes(q))).sort((a,b)=>b.at-a.at);
   if(!a.length)return`<div class="empty">${D.orders.length?'沒有符合的訂單。':'還沒有訂單。先到「商品」上架，再按上方「分享」把賣場連結傳給客人；LINE 上收到的訂單也可以自己新增。'}</div>`;
@@ -336,7 +338,7 @@ function helpHTML(){
   ['money','帳務數字的意思',`${li(['<b>商品收入</b>：售價 × 數量，不含寄給客人的運費。','<b>成本</b>：買價換成台幣，加上每件分攤運費。','<b>利潤</b>：商品收入 − 成本。','<b>還沒收的錢</b>：訂單總計 − 已收金額，這裡包含運費。'])}<p>只計算已確認的訂單；待報價、待確認和已取消的不算。訂單成立後，再改商品售價不會影響它的金額。</p>`],
   ['cur','幣別和匯率',`<p>目前登錄：</p>${li([['JPY',s.rate],...fx].map(([k,x])=>`1 ${CURS[k][3]}：買價 ${buyIn(k,s)}、賣價 ${x} 台幣`))}${li(['<b>買價匯率</b>算成本和利潤，<b>賣價匯率</b>算售價、客人看到的外幣金額和付款金額。','在「設定」的「幣別與匯率」新增其他幣別，新增商品時就能選。','客人結帳可以選台幣，或購物車裡商品顯示的外幣。台灣商品只顯示台幣。','匯率不會自動更新，請在開團前自己改。','已確認的訂單會記住當時的成本和付款匯率，之後改匯率不影響它。'])}`],
   ['faq','常見問題',li(['<b>同一位客人下了好幾單？</b>到「訂單」切換「依客人」，手機相同的會放在一起。','<b>客人查不到訂單？</b>要用訂單編號加「下單時」填的手機。','<b>改了價錢，舊訂單會變嗎？</b>不會，只影響之後的新訂單。','<b>商品不賣了？</b>按「下架」就好，之後還能重新上架。','<b>可以換手機或電腦用嗎？</b>可以，用同一個 Email 登入，資料都會在。','<b>看不到新功能？</b>重新打開原本的網址，會自動換成最新版；使用中有更新時，畫面下方會出現「有新版本」，按一下就好。','<b>忘記密碼？</b>登入頁填好 Email，再按「忘記密碼」。'])],
-  ['shop','客人那邊看到什麼',li(['不用註冊，填姓名和手機就能下單。','看得到售價、收單日和付款說明；看不到買價、買價匯率、代購費和其他客人的訂單。','用訂單編號加下單時的手機，可以查進度和待付金額。','過了收單日，海外商品會停止下單，台灣商品和許願還可以送出。','想全部停止接單，到「設定」把賣場狀態改成「暫停接單」。','沒有庫存上限，商品賣完請自己按「下架」。'])]];
+  ['shop','客人那邊看到什麼',li(['不用註冊，填姓名和手機就能下單。','看得到售價、收單日和付款說明；看不到買價、買價匯率、代購費和其他客人的訂單。','<b>取消訂單</b>：在你按「確認訂單」之前、還沒付款時，客人可以在「查訂單」自己取消。取消後會列在「已取消」，並註明「客人自己取消」。','用訂單編號加下單時的手機，可以查進度和待付金額。','過了收單日，海外商品會停止下單，台灣商品和許願還可以送出。','想全部停止接單，到「設定」把賣場狀態改成「暫停接單」。','沒有庫存上限，商品賣完請自己按「下架」。'])]];
   return`<div class="help">${sec.map(([k,t,h])=>`<details data-h="${k}" ${ui.help.includes(k)?'open':''}><summary>${t}</summary><div>${h}</div></details>`).join('')}</div>`}
 
 /* 邀請碼管理（只有管理者看得到） */
@@ -386,6 +388,10 @@ const A={
   async place(b){if(!need(['k_name','姓名'],['k_phone','正確的手機']))return;const g=id=>document.getElementById(id).value.trim();
     const items=cartOK().map(c=>mk(byId(c.pid),c.opt,c.qty)),o={no:newNo(),name:g('k_name'),phone:g('k_phone'),line:g('k_line'),fee:0,note:g('k_note'),way:radio('k_way'),payCur:$('#k_cur').value,payRate:1,status:'new',at:Date.now(),items,paid:0,track:''};
     if(!items.length)return;o.payRate=o.payCur==='TWD'?1:goods(o)/(cartIn(o.payCur)||1)||rateIn(o.payCur);if(!await add(o,b))return;cart=[];store.set(CART,cart);draft={};render();open('訂單已送出',`<p>訂單編號</p><p class="n redt" style="font-size:56px">${o.no}</p><p>總計 ${nt(tot(o))}${inCur(o,tot(o))}，用${payBy(o)}付款。我確認後會跟你聯絡，之後用編號和手機就能查進度。</p><button class="b dark" type="button" data-a="totrack">查看訂單</button>`)},
+  cx(b){ui.cx=b.dataset.id;track()},
+  async cxok(b){const id=b.dataset.id;if(!navigator.onLine)return toast('目前沒有網路，連線後再取消');b.disabled=true;b.textContent='取消中…';
+    try{await setDoc(ref('orders/'+id),{status:'cancel',by:'guest'},{mergeFields:['status','by']});ui.cx='';raw.orders.set(id,{...raw.orders.get(id),status:'cancel',by:'guest'});refresh();toast('訂單已取消')}
+    catch(e){console.error(e);ui.cx='';track();toast(/permission/.test(e?.code||'')?'賣家可能已經確認訂單，請直接聯絡賣家取消':'沒有取消成功，請再試一次')}},
   totrack(){dlg.close();location.hash='track'},
   os(b){ui.os=b.dataset.id;const x=$('.cats').scrollLeft;orders();cats(x)},range(b){ui.range=b.dataset.id;money()},
   who(b){const k=b.dataset.id;ui.who=ui.who.includes(k)?ui.who.filter(x=>x!==k):[...ui.who,k];$('#ol').innerHTML=ordersHTML()},
@@ -398,14 +404,15 @@ const A={
   payok(){const o=D.orders.find(x=>x.id===po),x=num($('#r_t').value);if(!o||!x||x>due(o))return;const all=x>=due(o);
     change(all?`${o.name}：已收齊，訂單完成`:`${o.name}：已收 ${nt(x)}，還差 ${nt(due(o)-x)}`,()=>{o.paid=num(o.paid)+x;if(all)o.status='done'});dlg.close()},
   next(b){const o=D.orders.find(x=>x.id===b.dataset.id);if(o.status==='ask')return A.edit(b);if(o.status==='ok')return location.hash='buy';if(o.status==='sent'&&due(o)>0)return payV(o);const to={new:'ok',bought:'sent',sent:'done'}[o.status];change(`${o.name}：${ST[to]}${to==='sent'&&due(o)>0?'，尾款還有 '+nt(due(o)):''}`,()=>{o.status=to;settle(o)})},
-  edit(b){ed=structuredClone(D.orders.find(x=>x.id===b.dataset.id));edNew=false;editV()},
+  edit(b){ed=structuredClone(D.orders.find(x=>x.id===b.dataset.id));edNew=false;edWas=ed.status;editV()},
   neworder(){edNew=true;ed={id:'',manual:true,no:newNo(),name:'',phone:'',line:'',fee:0,note:'',way:'轉帳',payCur:'TWD',payRate:1,status:'new',at:Date.now(),items:[],paid:0,track:''};editV()},
   keep(){const t=dlg.scrollTop;editV();dlg.scrollTop=t},
   addline(){readEd();const x=$('#e_add').value,k=x.indexOf('|'),p=byId(x.slice(0,k));ed.items.push(p?mk(p,x.slice(k+1),1):{pid:'',name:'',opt:'',link:'',qty:1,price:0,cost:0,cur:'JPY',rate:buyIn('JPY'),freight:0,got:0,where:'其他'});A.keep()},
   rmline(b){readEd();ed.items.splice(b.dataset.i,1);A.keep()},
   payhalf(){readEd();$('#e_paid').value=Math.round(tot(ed)/2);readEd();$('#esum').innerHTML=edSum()},payall(){readEd();$('#e_paid').value=tot(ed);readEd();$('#esum').innerHTML=edSum()},
   async saveorder(){readEd();if(!ed.name){toast('請填寫姓名');return $('#e_name').focus()}if(!ed.items.length||ed.items.some(i=>!i.name.trim()))return toast('請加入品項並填好商品名稱');
-    const was=D.orders.find(o=>o.id===ed.id)?.status;if(ed.status==='ask'&&was==='ask'&&ed.items.every(i=>i.price>0))ed.status='new';
+    const cu=D.orders.find(o=>o.id===ed.id),was=cu?.status;if(cu?.by&&was==='cancel'&&edWas!=='cancel'){dlg.close();return toast('客人剛剛取消了這張訂單，這次的修改沒有儲存')}
+    if(ed.status==='ask'&&was==='ask'&&ed.items.every(i=>i.price>0))ed.status='new';
     if(ed.status==='done'&&was!=='done'&&due(ed)>0){toast(`還有 ${nt(due(ed))} 沒收，收齊才能完成`);return $('#e_paid').focus()}
     if(['bought','sent','done'].includes(ed.status)&&ed.status!==was)ed.items.forEach(i=>i.got=i.qty);if(ed.status==='ok'&&was==='bought')ed.items.forEach(i=>i.got=0);settle(ed);
     /* 自己新增的訂單改了手機時，換成新的訂單 ID，客人才查得到 */
