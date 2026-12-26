@@ -208,7 +208,8 @@ function ordersHTML(){
   if(ui.by!=='who')return a.map(ocard).join('');
   return[...new Set(a.map(whoKey))].map(whoHTML).join('')}
 /* 依客人檢視：手機號碼相同就算同一人，沒有手機的用姓名分 */
-const whoKey=o=>digits(o.phone)||'n:'+o.name,whoOrders=k=>D.orders.filter(o=>whoKey(o)===k).sort((a,b)=>b.at-a.at);
+const samePhone=x=>digits(x).replace(/^(?:00)?8860?(?=\d{8,9}$)/,'0'); // +886 900… 和 0900… 視為同一支
+const whoKey=o=>samePhone(o.phone)||'n:'+o.name,whoOrders=k=>D.orders.filter(o=>whoKey(o)===k).sort((a,b)=>b.at-a.at);
 function whoHTML(k){
   const all=whoOrders(k),now=all.filter(open$),m=new Map(),due$=all.reduce((s,o)=>s+owe(o),0),sum=now.reduce((s,o)=>s+(o.status==='ask'?0:tot(o)),0),on=ui.who.includes(k);
   now.forEach(o=>o.items.forEach(i=>{const n=i.name+(i.opt?' '+i.opt:'');m.set(n,(m.get(n)||0)+i.qty)}));
