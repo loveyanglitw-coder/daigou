@@ -335,7 +335,7 @@ function helpHTML(){
   ['set','設定頁有什麼',li(['<b>幣別與匯率</b>：每種幣別的買價匯率和賣價匯率，也可以新增其他幣別。','<b>代購費</b>：海外商品和台灣商品分開設定，只影響自動計算的售價。','<b>賣場資料</b>：店名、首頁標題、收單日、賣場狀態和付款說明，客人都看得到。','改完要按最下面的「儲存設定」。改錯了，可以馬上按「復原」。'])],
   ['money','帳務數字的意思',`${li(['<b>商品收入</b>：售價 × 數量，不含寄給客人的運費。','<b>成本</b>：買價換成台幣，加上每件分攤運費。','<b>利潤</b>：商品收入 − 成本。','<b>還沒收的錢</b>：訂單總計 − 已收金額，這裡包含運費。'])}<p>只計算已確認的訂單；待報價、待確認和已取消的不算。訂單成立後，再改商品售價不會影響它的金額。</p>`],
   ['cur','幣別和匯率',`<p>目前登錄：</p>${li([['JPY',s.rate],...fx].map(([k,x])=>`1 ${CURS[k][3]}：買價 ${buyIn(k,s)}、賣價 ${x} 台幣`))}${li(['<b>買價匯率</b>算成本和利潤，<b>賣價匯率</b>算售價、客人看到的外幣金額和付款金額。','在「設定」的「幣別與匯率」新增其他幣別，新增商品時就能選。','客人結帳可以選台幣，或購物車裡商品顯示的外幣。台灣商品只顯示台幣。','匯率不會自動更新，請在開團前自己改。','已確認的訂單會記住當時的成本和付款匯率，之後改匯率不影響它。'])}`],
-  ['faq','常見問題',li(['<b>同一位客人下了好幾單？</b>到「訂單」切換「依客人」，手機相同的會放在一起。','<b>客人查不到訂單？</b>要用訂單編號加「下單時」填的手機。','<b>改了價錢，舊訂單會變嗎？</b>不會，只影響之後的新訂單。','<b>商品不賣了？</b>按「下架」就好，之後還能重新上架。','<b>可以換手機或電腦用嗎？</b>可以，用同一個 Email 登入，資料都會在。','<b>看不到新功能？</b>畫面下方出現「有新版本」時，按一下就會更新。','<b>忘記密碼？</b>登入頁填好 Email，再按「忘記密碼」。'])],
+  ['faq','常見問題',li(['<b>同一位客人下了好幾單？</b>到「訂單」切換「依客人」，手機相同的會放在一起。','<b>客人查不到訂單？</b>要用訂單編號加「下單時」填的手機。','<b>改了價錢，舊訂單會變嗎？</b>不會，只影響之後的新訂單。','<b>商品不賣了？</b>按「下架」就好，之後還能重新上架。','<b>可以換手機或電腦用嗎？</b>可以，用同一個 Email 登入，資料都會在。','<b>看不到新功能？</b>重新打開原本的網址，會自動換成最新版；使用中有更新時，畫面下方會出現「有新版本」，按一下就好。','<b>忘記密碼？</b>登入頁填好 Email，再按「忘記密碼」。'])],
   ['shop','客人那邊看到什麼',li(['不用註冊，填姓名和手機就能下單。','看得到售價、收單日和付款說明；看不到買價、買價匯率、代購費和其他客人的訂單。','用訂單編號加下單時的手機，可以查進度和待付金額。','過了收單日，海外商品會停止下單，台灣商品和許願還可以送出。','想全部停止接單，到「設定」把賣場狀態改成「暫停接單」。','沒有庫存上限，商品賣完請自己按「下架」。'])]];
   return`<div class="help">${sec.map(([k,t,h])=>`<details data-h="${k}" ${ui.help.includes(k)?'open':''}><summary>${t}</summary><div>${h}</div></details>`).join('')}</div>`}
 
@@ -475,9 +475,18 @@ if(CUST){if(/^[a-z0-9]{8}$/.test(SID)){listen(['shop','products']);mine.forEach(
 onAuthStateChanged(auth,u=>{user=u;if(CUST)return void(phase==='ready'&&!typing()&&render());if(u)enter();else{subs.forEach(f=>f());subs=[];invites=null;if(dlg.open)dlg.close();moved=false;phase='auth';render()}});
 
 /* ========= 自動檢查新版 =========
-   比對線上 index.html 裡 app.js 的版本號，有新的就在下方提示，由使用者自己按 */
-{const mine=+new URL(import.meta.url).searchParams.get('v')||0;let last=0;
-const check=async()=>{if(!navigator.onLine||Date.now()-last<3e5||$('#upd'))return;last=Date.now();
+   GitHub Pages 會讓瀏覽器暫存網頁約 10 分鐘。這裡直接問伺服器現在的版本：
+   剛打開、還沒操作就自動換新；已經在操作就只在下方提示。網址維持原樣 */
+{const mine=+new URL(import.meta.url).searchParams.get('v')||0;let last=0,touched=false;
+const clean=()=>{const u=new URL(location.href);u.searchParams.delete('t');return u};
+if(new URLSearchParams(location.search).has('t'))history.replaceState(null,'',clean());
+for(const e of['pointerdown','keydown'])addEventListener(e,()=>touched=true,{once:true,capture:true});
+const go=async n=>{const u=clean();u.hash='';let again=false;try{again=sessionStorage.getItem('dg-upd')===String(n);sessionStorage.setItem('dg-upd',n)}catch{}
+  if(again){const x=clean();x.searchParams.set('t',Date.now());return location.replace(x)}
+  try{await fetch(u,{cache:'reload'})}catch{}location.reload()};
+const check=async()=>{if(!navigator.onLine||Date.now()-last<6e4||$('#upd'))return;last=Date.now();
   try{const t=await(await fetch(location.pathname+'?t='+last,{cache:'no-store'})).text(),n=+/app\.js\?v=(\d+)/.exec(t)?.[1]||0;
-    if(n>mine&&!$('#upd')){const b=document.createElement('button');b.id='upd';b.type='button';b.textContent='有新版本，按這裡更新';b.onclick=()=>{const u=new URL(location.href);u.searchParams.set('t',Date.now());location.replace(u)};document.body.append(b)}}catch{}};
-setTimeout(check,4000);setInterval(check,18e5);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()})}
+    if(!(n>mine)||$('#upd'))return;let tried=false;try{tried=sessionStorage.getItem('dg-upd')===String(n)}catch{tried=true}
+    if(!touched&&!tried&&!dlg.open)return go(n);
+    const b=document.createElement('button');b.id='upd';b.type='button';b.textContent='有新版本，按這裡更新';b.onclick=()=>go(n);document.body.append(b)}catch{}};
+check();setInterval(check,18e5);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()})}
