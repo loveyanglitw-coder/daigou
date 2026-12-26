@@ -146,7 +146,7 @@ function costOf(o){return o.items.reduce((a,i)=>a+i.qty*(i.cost*i.rate+i.freight
 const due=o=>tot(o)-num(o.paid);
 
 let cart=arr(store.get(CART)),mine=arr(store.get(MINE));
-let ui={q:'',where:'',os:'',oq:'',range:'month',look:'',help:['price'],st:'',by:store.get('dg-by')==='who'?'who':'no',bf:['todo','done'].includes(store.get('dg-bf'))?store.get('dg-bf'):'',who:[]},undo=null,ed=null,edNew=false,pe=null,draft={},tt;
+let ui={q:'',where:'',os:'',oq:'',range:'month',look:'',help:['price'],st:'',by:store.get('dg-by')==='who'?'who':'no',an:'month',sort:'win',more:false,bf:['todo','done'].includes(store.get('dg-bf'))?store.get('dg-bf'):'',who:[]},undo=null,ed=null,edNew=false,pe=null,draft={},tt;
 function toast(t,u){undo=u||null;const e=$('#toast');(dlg.open?dlg:document.body).append(e);e.innerHTML=`<span>${esc(t)}</span>${u?'<button data-a="undo">復原</button>':''}`;e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,u?7000:3200)}
 function change(t,fn){fn();const b=sync();toast(t,b.length?b:null);render()}
 
@@ -284,11 +284,31 @@ function ph(){const a=auto(pe,D.set)||'';$('#p_price').placeholder=a&&'自動 '+
 function prodV(){
   draft={};const p=pe,isNew=!byId(p.id);p.tw??=p.cur==='TWD';p.man??=p.cur==='TWD'||p.costT!=null;if(p.cur!=='TWD'&&p.pc!==p.cur){if(p.priceJ!=null){p.price=priceOf(p);p.priceJ=null}p.pc=p.cur}p.pm??=p.priceJ!=null?'J':p.price!=null?'T':null;
   open(isNew?'新增商品':'編輯商品',`${Rd('p_type','商品種類',[['sea','海外商品'],['tw','台灣商品']],p.tw?'tw':'sea')}<div class="row"><div class="pic" id="pp" style="width:120px;border-radius:6px">${pic(p)}</div><label style="flex:1 1 180px">商品照片（拍照或選圖）<input id="p_img" type="file" accept="image/*"></label>${p.img?'<button type="button" class="b txt" data-a="noimg">移除照片</button>':''}</div>${F('p_name','商品名稱',p.name)}${!p.tw&&Object.keys(D.set.fx).length?S('p_cur','外幣幣別',curOpts(p.pc).filter(x=>x[0]!=='TWD'),p.pc):''}<div class="${p.tw?'':'two'}">${p.tw?'':F('p_cost','<span data-fc="買價"></span>',p.cur!=='TWD'&&p.cost||'','number','min="0" step="any" inputmode="decimal"')}${F('p_twd','台幣買價（$）',p.cost?Math.round(p.cost*rateOf(p)):'','number','min="0" step="any" inputmode="decimal"')}</div><div><div class="wh"><label>購買地點<select id="p_where">${placeOpts()}</select></label><button type="button" class="b" data-a="places" aria-expanded="false" aria-controls="np">編輯地點</button></div><div class="np" id="np" hidden><div class="wh"><label>新增地點<input id="np_new" maxlength="20"></label><button type="button" class="b dark" data-a="addplace">新增</button></div><div id="np_list">${placeList()}</div></div></div><div class="g2">${F('p_fr','每件分攤運費（台幣）',p.freight||'','number','min="0"')}${F('p_opts','款式（用逗號分開）',p.opts.join('、'))}</div><div><div class="${p.tw?'':'two'}">${p.tw?'':F('p_pj','<span data-fc="售價"></span>',p.pm?ceilTo(p.pc,priceIn(p,p.pc)):'','number','min="0" step="any" inputmode="decimal"')}${F('p_price','台幣售價（$）',p.pm?priceOf(p):'','number','min="0" step="any" inputmode="decimal"')}</div><p class="mut" style="margin-top:6px">${p.tw?'留空就用公式自動算。':'填其中一格，另一格會自動換算。兩格留空就用公式自動算。'}</p></div><p id="phint">${pHint()}</p>${T('p_desc','商品說明',p.desc)}<div class="row"><button class="b red" type="button" data-a="savep" style="flex:1">儲存</button>${isNew?'':'<button class="b txt redt" type="button" data-a="delp">刪除</button>'}</div>`);fcLabels();ph()}
+const counted=o=>['ok','bought','sent','done'].includes(o.status);
+/* 分析表：把已確認的訂單依月份、商品、客人、地點或訂單加總 */
+const ANS=[['month','月份'],['goods','商品'],['who','客人'],['where','購買地點'],['order','訂單']];
+function analyse(kind,a){
+  const m=new Map(),put=(k,name,q,rev,cost,oid)=>{const x=m.get(k)||{k,name,q:0,rev:0,cost:0,ids:new Set()};x.q+=q;x.rev+=rev;x.cost+=cost;x.ids.add(oid);m.set(k,x)};
+  for(const o of a)for(const i of o.items){const rev=i.qty*i.price,cost=i.qty*(i.cost*i.rate+i.freight),d=new Date(o.at);
+    if(kind==='month'){const k=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');put(k,`${d.getFullYear()}/${d.getMonth()+1}`,i.qty,rev,cost,o.id)}
+    else if(kind==='goods')put((i.pid||i.name)+'|'+i.opt,i.name+(i.opt?' '+i.opt:''),i.qty,rev,cost,o.id);
+    else if(kind==='who')put(whoKey(o),o.name,i.qty,rev,cost,o.id);
+    else if(kind==='where')put(i.where,i.where,i.qty,rev,cost,o.id);
+    else put(o.id,o.name+' '+o.no,i.qty,rev,cost,o.id)}
+  const l=[...m.values()].map(x=>({...x,n:x.ids.size,win:x.rev-x.cost,pct:x.rev?Math.round((x.rev-x.cost)/x.rev*100):0})),by=ui.sort;
+  return kind==='month'?l.sort((x,y)=>x.k<y.k?1:-1).slice(0,12):l.sort((x,y)=>y[by]-x[by]||y.rev-x.rev)}
+const anCols=k=>k==='month'||k==='who'||k==='where'?['單數','n']:['件數','q'];
+function anTable(kind,l){
+  const [cn,ck]=anCols(kind),mx=Math.max(1,...l.map(x=>Math.max(x.rev,x.cost))),t=l.reduce((s,x)=>({q:s.q+x.q,rev:s.rev+x.rev,win:s.win+x.win}),{q:0,rev:0,win:0}),cnt=ck==='q'?t.q:new Set(l.flatMap(x=>[...x.ids])).size,top=l.slice(0,ui.more?999:10);
+  return`<table class="an"><thead><tr><th>${ANS.find(x=>x[0]===kind)[1]}</th><th>${cn}</th><th>收入</th><th>利潤</th><th>利潤率</th></tr></thead><tbody>${top.map(x=>`<tr><td>${esc(x.name)}</td><td>${x[ck]}</td><td>${nt(x.rev)}</td><td class="${x.win<0?'redt':'okt'}"><b>${nt(x.win)}</b></td><td>${x.pct}%</td></tr><tr class="ab" aria-hidden="true"><td colspan="5"><div>${x.win>=0?`<i style="width:${x.cost/mx*100}%"></i><i class="pw" style="width:${x.win/mx*100}%"></i>`:`<i style="width:${x.rev/mx*100}%"></i><i class="l" style="width:${-x.win/mx*100}%"></i>`}</div></td></tr>`).join('')}</tbody><tfoot><tr><td>合計</td><td>${cnt}</td><td>${nt(t.rev)}</td><td class="${t.win<0?'redt':'okt'}"><b>${nt(t.win)}</b></td><td>${t.rev?Math.round(t.win/t.rev*100):0}%</td></tr></tfoot></table>${l.length>10?`<button class="b" data-a="more" style="margin-top:14px">${ui.more?'只看前 10 名':`看全部 ${l.length} 筆`}</button>`:''}`}
+const inRange=o=>{if(ui.range==='all')return true;const n=new Date(),d=new Date(o.at);if(ui.range==='year')return d.getFullYear()===n.getFullYear();const x=new Date(n.getFullYear(),n.getMonth()-(ui.range==='last'?1:0),1);return d.getFullYear()===x.getFullYear()&&d.getMonth()===x.getMonth()};
+function anList(){const all=D.orders.filter(counted);return analyse(ui.an,ui.an==='month'?all:all.filter(inRange))}
 function money(){
-  const n=new Date(),a=D.orders.filter(o=>['ok','bought','sent','done'].includes(o.status)&&(ui.range==='all'||(d=>{const x=new Date(n.getFullYear(),n.getMonth()-(ui.range==='last'?1:0),1);return d.getFullYear()===x.getFullYear()&&d.getMonth()===x.getMonth()})(new Date(o.at)))).sort((x,y)=>y.at-x.at),R=a.reduce((s,o)=>s+goods(o),0),C=a.reduce((s,o)=>s+costOf(o),0),U=a.reduce((s,o)=>s+Math.max(0,due(o)),0),mx=Math.max(1,...a.map(o=>Math.max(goods(o),costOf(o)))),s=D.set;
-  v.innerHTML=`<div class="row sp"><h1>帳務</h1><div class="row">${[['month','本月'],['last','上月'],['all','全部']].map(([k,t])=>`<button class="chip ${ui.range===k?'on':''}" data-a="range" data-id="${k}">${t}</button>`).join('')}</div></div>
+  const a=D.orders.filter(o=>counted(o)&&inRange(o)),R=a.reduce((s,o)=>s+goods(o),0),C=a.reduce((s,o)=>s+costOf(o),0),U=a.reduce((s,o)=>s+Math.max(0,due(o)),0),l=anList();
+  v.innerHTML=`<div class="row sp"><h1>帳務</h1><div class="row" style="gap:6px">${[['month','本月'],['last','上月'],['year','今年'],['all','全部']].map(([k,t])=>`<button class="chip ${ui.range===k?'on':''}" data-a="range" data-id="${k}">${t}</button>`).join('')}</div></div>
   <div class="big"><div>利潤<span class="n ${R-C<0?'redt':'okt'}">${nt(R-C)}</span></div><div>商品收入<span class="n">${nt(R)}</span></div><div>成本<span class="n">${nt(C)}</span></div><div>還沒收的錢<span class="n redt">${nt(U)}</span></div></div>
-  ${a.length?`<h2>每張訂單賺多少</h2><p class="mut" style="margin-bottom:8px">長條是商品收入，紅色部分是利潤。只算已確認的訂單，寄送運費代收代付不列入。</p>${a.map(o=>{const g=goods(o),c=costOf(o);return`<div class="bar"><span>${esc(o.name)}</span><div><i style="width:${Math.min(c,g)/mx*100}%"></i><i style="width:${Math.max(0,g-c)/mx*100}%"></i></div><span class="n ${g-c<0?'redt':''}">${nt(g-c)}</span></div>`}).join('')}`:'<div class="empty">這段期間沒有已確認的訂單。</div>'}`}
+  <div class="row sp"><h2>分析表</h2>${l.length?'<button class="b txt" data-a="ancopy">複製表格</button>':''}</div><div class="cats" style="margin-bottom:14px">${ANS.map(([k,t])=>`<button class="${k===ui.an?'on':''}" aria-pressed="${k===ui.an}" data-a="an" data-id="${k}">${t}</button>`).join('')}</div>
+  ${l.length?`<div class="row sp" style="margin-bottom:10px"><p class="mut lg"><i></i>成本<i class="pw"></i>利潤${l.some(x=>x.win<0)?'<i class="l"></i>虧損':''}</p>${ui.an==='month'?'<p class="mut">最近 12 個月，不受上方期間影響</p>':`<label class="so">排序<select id="an_sort">${[['win','利潤'],['rev','收入'],['q','件數'],['pct','利潤率']].map(([k,t])=>`<option value="${k}" ${k===ui.sort?'selected':''}>${t}</option>`).join('')}</select></label>`}</div>${anTable(ui.an,l)}<p class="mut" style="margin-top:14px">只算已確認的訂單，不含寄給客人的運費。</p>`:'<div class="empty">這段期間沒有已確認的訂單。</div>'}`}
 
 /* 設定頁：賣場與匯率、使用說明 */
 function setup(){
@@ -311,10 +331,11 @@ function helpHTML(){
   ['order','訂單怎麼處理',`${li(['<b>待報價</b>：客人許願的商品。按「報價」填售價和買價，存檔後變成待確認。','<b>待確認</b>：客人剛送出。按「確認訂單」後才會進入採購清單和帳務。','<b>待採購 → 已買到</b>：採購清單全部買齊，會自動變成已買到。','<b>已買到 → 已出貨</b>：寄出或交貨後按「標記出貨」。','<b>已出貨 → 已完成</b>：還有欠款時，按鈕會變成「收款」，填好收到的金額，收齊才會完成；已經收齊的，直接按「標記完成」。','<b>依客人檢視</b>：手機號碼相同的訂單會放在一起，可以複製合併明細，或一次標記全部付清。訂單本身不會合併，客人的編號照樣能查。','<b>沒有成交的訂單</b>：把狀態改成「已取消」，不要刪除。刪除已確認的訂單，帳務數字會跟著減少。'])}<p>LINE 上收到的訂單，可以按「新增訂單」自己加。看到「金額和目前售價不同」的紅字，請先核對金額再確認。</p>`],
   ['pay','怎麼記錄收款',`<p><b>出貨後收款</b>：按訂單上的「收款」，填<b>這次收到</b>的金額，App 會自動加總。只收一部分時，訂單會留在「已出貨」，下次再按一次就好。</p><p><b>出貨前收訂金或全額</b>：</p>${ol(['在訂單按「明細」，找到「已收金額（台幣）」。','按「收一半訂金」、「已付清」，或自己輸入金額。','按「儲存」。'])}${li(['在「明細」填的是<b>累計總數</b>：先收 500，再收 500，要改成 1000。','收到外幣時，填換算後的台幣金額。','「訂單」篩選列最後的「未收齊」，可以只看還沒付完的客人。'])}`],
   ['buy','採購清單',li(['相同商品和款式會自動加總，並列出是哪些客人要的。','先下單的客人優先分到貨。','可以切換只看「未購買」或「已購買」。只買到一部分的商品，兩邊都會列出。','當地價格不同時，改「實際買價」，利潤會重新計算，客人的金額不變。'])],
+  ['an','分析表怎麼看',`${li(['在「帳務」下方，可以依<b>月份、商品、客人、購買地點、訂單</b>五種方式看。','上方選的期間（本月、上月、今年、全部）會影響分析表；只有「月份」固定列出最近 12 個月。','長條是成本加利潤，越長金額越大。<b>紅色代表虧損</b>，請檢查售價或匯率。','<b>利潤率</b> ＝ 利潤 ÷ 收入。可以依利潤、收入、件數或利潤率排序，預設列出前 10 名。','按「複製表格」，可以貼到 Excel 或 Google 試算表。'])}<p>「客人」是用手機號碼判斷同一個人，和訂單的「依客人」相同。</p>`],
   ['set','設定頁有什麼',li(['<b>幣別與匯率</b>：每種幣別的買價匯率和賣價匯率，也可以新增其他幣別。','<b>代購費</b>：海外商品和台灣商品分開設定，只影響自動計算的售價。','<b>賣場資料</b>：店名、首頁標題、收單日、賣場狀態和付款說明，客人都看得到。','改完要按最下面的「儲存設定」。改錯了，可以馬上按「復原」。'])],
   ['money','帳務數字的意思',`${li(['<b>商品收入</b>：售價 × 數量，不含寄給客人的運費。','<b>成本</b>：買價換成台幣，加上每件分攤運費。','<b>利潤</b>：商品收入 − 成本。','<b>還沒收的錢</b>：訂單總計 − 已收金額，這裡包含運費。'])}<p>只計算已確認的訂單；待報價、待確認和已取消的不算。訂單成立後，再改商品售價不會影響它的金額。</p>`],
   ['cur','幣別和匯率',`<p>目前登錄：</p>${li([['JPY',s.rate],...fx].map(([k,x])=>`1 ${CURS[k][3]}：買價 ${buyIn(k,s)}、賣價 ${x} 台幣`))}${li(['<b>買價匯率</b>算成本和利潤，<b>賣價匯率</b>算售價、客人看到的外幣金額和付款金額。','在「設定」的「幣別與匯率」新增其他幣別，新增商品時就能選。','客人結帳可以選台幣，或購物車裡商品顯示的外幣。台灣商品只顯示台幣。','匯率不會自動更新，請在開團前自己改。','已確認的訂單會記住當時的成本和付款匯率，之後改匯率不影響它。'])}`],
-  ['faq','常見問題',li(['<b>同一位客人下了好幾單？</b>到「訂單」切換「依客人」，手機相同的會放在一起。','<b>客人查不到訂單？</b>要用訂單編號加「下單時」填的手機。','<b>改了價錢，舊訂單會變嗎？</b>不會，只影響之後的新訂單。','<b>商品不賣了？</b>按「下架」就好，之後還能重新上架。','<b>可以換手機或電腦用嗎？</b>可以，用同一個 Email 登入，資料都會在。','<b>忘記密碼？</b>登入頁填好 Email，再按「忘記密碼」。'])],
+  ['faq','常見問題',li(['<b>同一位客人下了好幾單？</b>到「訂單」切換「依客人」，手機相同的會放在一起。','<b>客人查不到訂單？</b>要用訂單編號加「下單時」填的手機。','<b>改了價錢，舊訂單會變嗎？</b>不會，只影響之後的新訂單。','<b>商品不賣了？</b>按「下架」就好，之後還能重新上架。','<b>可以換手機或電腦用嗎？</b>可以，用同一個 Email 登入，資料都會在。','<b>看不到新功能？</b>畫面下方出現「有新版本」時，按一下就會更新。','<b>忘記密碼？</b>登入頁填好 Email，再按「忘記密碼」。'])],
   ['shop','客人那邊看到什麼',li(['不用註冊，填姓名和手機就能下單。','看得到售價、收單日和付款說明；看不到買價、買價匯率、代購費和其他客人的訂單。','用訂單編號加下單時的手機，可以查進度和待付金額。','過了收單日，海外商品會停止下單，台灣商品和許願還可以送出。','想全部停止接單，到「設定」把賣場狀態改成「暫停接單」。','沒有庫存上限，商品賣完請自己按「下架」。'])]];
   return`<div class="help">${sec.map(([k,t,h])=>`<details data-h="${k}" ${ui.help.includes(k)?'open':''}><summary>${t}</summary><div>${h}</div></details>`).join('')}</div>`}
 
@@ -368,6 +389,8 @@ const A={
   totrack(){dlg.close();location.hash='track'},
   os(b){ui.os=b.dataset.id;const x=$('.cats').scrollLeft;orders();cats(x)},range(b){ui.range=b.dataset.id;money()},
   who(b){const k=b.dataset.id;ui.who=ui.who.includes(k)?ui.who.filter(x=>x!==k):[...ui.who,k];$('#ol').innerHTML=ordersHTML()},
+  an(b){ui.an=b.dataset.id;ui.more=false;const x=$('.cats').scrollLeft;money();cats(x)},more(){ui.more=!ui.more;money()},
+  ancopy(){const [cn,ck]=anCols(ui.an),t=[[ANS.find(x=>x[0]===ui.an)[1],cn,'收入','成本','利潤','利潤率'],...anList().map(x=>[x.name.replace(/[\t\n]/g,' '),x[ck],Math.round(x.rev),Math.round(x.cost),Math.round(x.win),x.pct+'%'])].map(x=>x.join('\t')).join('\n');navigator.clipboard.writeText(t).then(()=>toast('已複製，可以貼到 Excel 或 Google 試算表'),()=>toast('無法複製，請再試一次'))},
   st(b){ui.st=b.dataset.id;setup();scrollTo(0,0)},
   bf(b){ui.bf=b.dataset.id;store.set('dg-bf',ui.bf);buy()},
   whomsg(b){navigator.clipboard.writeText(whoMsg(b.dataset.id)).then(()=>toast('已複製合併明細，可以貼到 LINE'),()=>toast('無法複製，請再試一次'))},
@@ -434,6 +457,7 @@ document.addEventListener('input',e=>{const t=e.target;
     if(f){const k=o.payRate||rateIn(o.payCur),n=num(t.value);if(t.id==='r_f')$('#r_t').value=t.value===''?'':n===f?due(o):Math.round(n*k);else $('#r_f').value=t.value===''?'':n===due(o)?f:ceilTo(o.payCur,n/k)}if(o)payUpd()}
   else if(/^p_/.test(t.id)&&t.type!=='file'){if(t.id==='p_twd')pe.man=t.value.trim()!=='';if((t.id==='p_cost'||t.id==='p_cur')&&!pe.man){const j=num($('#p_cost').value);$('#p_twd').value=j?Math.round(j*buyIn(fcur())):''}if(t.id==='p_pj'||t.id==='p_price'){const j=t.id==='p_pj',e=t.value.trim()==='';pe.pm=e?null:j?'J':'T';if(!pe.tw)$(j?'#p_price':'#p_pj').value=e?'':j?up(num(t.value)*rateIn(fcur())):ceilTo(fcur(),num(t.value)/rateIn(fcur()))}if(t.id==='p_cur'){fcLabels();if(pe.pm==='J')$('#p_price').value=up(num($('#p_pj').value)*rateIn(fcur()));if(pe.pm==='T')$('#p_pj').value=ceilTo(fcur(),num($('#p_price').value)/rateIn(fcur()))}readP();$('#phint').innerHTML=pHint();ph()}});
 document.addEventListener('change',e=>{const t=e.target;
+  if(t.id==='an_sort'){ui.sort=t.value;money()}
   if(t.dataset.cost){const g=lines().find(x=>x.key===t.dataset.cost);g.L.forEach(([,i])=>i.cost=num(t.value));const b=sync();toast('買價已更新，利潤重新計算',b.length?b:null);setTimeout(render,300)}
   if(t.id==='p_img'&&t.files[0]){const u=URL.createObjectURL(t.files[0]),im=new Image();im.onload=()=>{const k=Math.min(1,640/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);readP();let q=.75;do pe.img=c.toDataURL('image/jpeg',q);while(pe.img.length>250000&&(q-=.12)>.2);URL.revokeObjectURL(u);$('#pp').innerHTML=pic(pe)};im.onerror=()=>toast('這張圖片無法讀取，請改用 JPG 或 PNG');im.src=u}});
 dlg.addEventListener('close',()=>document.body.append($('#toast')));
@@ -449,3 +473,11 @@ async function enter(){phase='load';render();
 render();
 if(CUST){if(/^[a-z0-9]{8}$/.test(SID)){listen(['shop','products']);mine.forEach(watch)}else{phase='gone';render()}}
 onAuthStateChanged(auth,u=>{user=u;if(CUST)return void(phase==='ready'&&!typing()&&render());if(u)enter();else{subs.forEach(f=>f());subs=[];invites=null;if(dlg.open)dlg.close();moved=false;phase='auth';render()}});
+
+/* ========= 自動檢查新版 =========
+   比對線上 index.html 裡 app.js 的版本號，有新的就在下方提示，由使用者自己按 */
+{const mine=+new URL(import.meta.url).searchParams.get('v')||0;let last=0;
+const check=async()=>{if(!navigator.onLine||Date.now()-last<3e5||$('#upd'))return;last=Date.now();
+  try{const t=await(await fetch(location.pathname+'?t='+last,{cache:'no-store'})).text(),n=+/app\.js\?v=(\d+)/.exec(t)?.[1]||0;
+    if(n>mine&&!$('#upd')){const b=document.createElement('button');b.id='upd';b.type='button';b.textContent='有新版本，按這裡更新';b.onclick=()=>{const u=new URL(location.href);u.searchParams.set('t',Date.now());location.replace(u)};document.body.append(b)}}catch{}};
+setTimeout(check,4000);setInterval(check,18e5);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()})}
