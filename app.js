@@ -30,6 +30,9 @@ const curName=c=>CURS[c][0],fmt=(c,x)=>CURS[c][1]+x.toLocaleString('en-US',{mini
 const ceilTo=(c,x)=>{const m=10**CURS[c][2];return Math.ceil(+(Math.max(0,x)*m).toFixed(4))/m};
 /* 已登錄的幣別：台幣、日幣，加上賣家在「帳務」新增的 */
 const regs=()=>['TWD','JPY',...Object.keys(D.set.fx||{})],curOpts=(...x)=>[...new Set([...regs(),...x])].map(c=>[c,curName(c)]);
+/* 兩種匯率：rate／fx 是賣價匯率（公開，客人換算和付款用）；rateB／fxB 是買價匯率（私人，只算成本）。
+   買價匯率沒設過就和賣價相同 */
+const buyIn=(c,s=D.set)=>c==='TWD'?1:c==='JPY'?s.rateB||s.rate:s.fxB?.[c]||s.fx?.[c]||1;
 const rateIn=(c,s=D.set)=>c==='TWD'?1:c==='JPY'?s.rate:s.fx?.[c]||1;
 const inCur=(o,x)=>o.payCur&&o.payCur!=='TWD'?`（${fmt(o.payCur,ceilTo(o.payCur,x/(o.payRate||rateIn(o.payCur))))}）`:'';
 const payBy=o=>o.way?`${curName(o.payCur||'TWD')}${o.way}`:'';
@@ -74,7 +77,7 @@ const fxOf=x=>Object.fromEntries(Object.entries(x&&typeof x==='object'?x:{}).fil
 const raw={shop:null,priv:null,products:new Map(),costs:new Map(),orders:new Map(),ocosts:new Map()};
 let D={set:{},products:[],orders:[]},base=new Map();
 const setOf=(s,p)=>({shop:str(s?.shop,40)||'代購賣場',trip:str(s?.trip,60),cutoff:/^\d{4}-\d\d-\d\d$/.test(s?.cutoff)?s.cutoff:'',pay:str(s?.pay,500),rate:num(s?.rate)||0.21,fx:fxOf(s?.fx),open:s?.open!==false,at:num(s?.at),owner:str(s?.owner,128),
-  feeJP:num(p?.feeJP),feeTW:num(p?.feeTW),places:p&&Array.isArray(p.places)?p.places.map(x=>str(x,20)).filter(Boolean):null});
+  feeJP:num(p?.feeJP),feeTW:num(p?.feeTW),rateB:num(p?.rateB),fxB:fxOf(p?.fxB),places:p&&Array.isArray(p.places)?p.places.map(x=>str(x,20)).filter(Boolean):null});
 /* pc：商品顯示和訂價用的外幣；台灣商品是 'TWD'，只顯示台幣。
    公開文件的 jp 欄位：false 台灣商品、true 日幣商品、'USD' 等是其他外幣商品 */
 function curs(d,c){if(c){const b=cur(c.cur);return{cur:b,pc:b==='TWD'?b:has(CURS,c.pc)&&c.pc!=='TWD'?c.pc:c.priceJ!=null?'JPY':b}}
@@ -85,11 +88,11 @@ const prodOf=(id,d,c)=>twFix({id,name:str(d.name,100),where:str(d.where,20),opts
   ...curs(d,c),cost:num(c?.cost),costT:nul(c?.costT),freight:num(c?.freight),price:c?nul(c.price):num(d.price),priceJ:c?nul(c.priceJ):curs(d).cur!=='TWD'?nul(d.pj):null},c?.pc);
 function orderOf(id,d,c){return{id,no:str(d.no,10),name:str(d.name,40)||'未填姓名',phone:str(d.phone,25),line:str(d.line,60),note:str(d.note,500),fee:num(d.fee),paid:num(d.paid),way:WAY.includes(d.way)?d.way:'',payCur:has(CURS,d.payCur)?d.payCur:'TWD',payRate:num(d.payRate),status:has(ST,d.status)?d.status:'new',at:Math.min(num(d.at),864e13),track:str(d.track,60),manual:d.manual===true,
   items:arr(d.items).slice(0,60).map((x,k)=>{const p=D.products.find(p=>p.id===x?.pid),z=arr(c?.items)[k]||(p?{cost:p.cost,cur:p.cur,rate:rateOf(p),freight:p.freight,where:p.where}:{where:'許願商品'}),qty=Math.max(1,Math.min(999,Math.round(num(x?.qty))));
-    return{pid:str(x?.pid,40),name:str(x?.name,100),opt:str(x?.opt,40),link:str(x?.link,500),qty,price:num(x?.price),cost:num(z.cost),cur:cur(z.cur),rate:num(z.rate)||rateIn(cur(z.cur)),freight:num(z.freight),got:Math.min(qty,num(z.got)),where:str(z.where,20)||'其他'}})}}
+    return{pid:str(x?.pid,40),name:str(x?.name,100),opt:str(x?.opt,40),link:str(x?.link,500),qty,price:num(x?.price),cost:num(z.cost),cur:cur(z.cur),rate:num(z.rate)||buyIn(cur(z.cur)),freight:num(z.freight),got:Math.min(qty,num(z.got)),where:str(z.where,20)||'其他'}})}}
 /* 把畫面上的資料拆成雲端文件 */
 const shopDoc=s=>({owner:s.owner,shop:s.shop,trip:s.trip,cutoff:s.cutoff,pay:s.pay,rate:s.rate,open:s.open,at:s.at,...(Object.keys(s.fx).length||raw.shop?.fx?{fx:{...s.fx}}:{})});
 const orderDoc=o=>({no:o.no,name:o.name,phone:o.phone,line:o.line,note:o.note,fee:o.fee,paid:o.paid,way:o.way||'',payCur:o.payCur||'TWD',payRate:o.payRate||rateIn(o.payCur||'TWD'),status:o.status,at:o.at,track:o.track||'',manual:!!o.manual,items:o.items.map(i=>({pid:i.pid,name:i.name,opt:i.opt,link:i.link||'',qty:i.qty,price:i.price}))});
-function docsOf(){const m=new Map([['',shopDoc(D.set)],['private/settings',{feeJP:D.set.feeJP,feeTW:D.set.feeTW,places:D.set.places?[...D.set.places]:null}]]);
+function docsOf(){const m=new Map([['',shopDoc(D.set)],['private/settings',{feeJP:D.set.feeJP,feeTW:D.set.feeTW,rateB:D.set.rateB,fxB:{...D.set.fxB},places:D.set.places?[...D.set.places]:null}]]);
   for(const p of D.products){m.set('products/'+p.id,{name:p.name,where:p.where,opts:[...p.opts],img:p.img,desc:p.desc,on:p.on,jp:p.cur==='TWD'?false:p.pc==='JPY'?true:p.pc,price:priceOf(p),pj:p.priceJ??null,ts:p.ts||0});
     m.set('costs/'+p.id,{cur:p.cur,pc:p.pc,cost:p.cost,costT:p.costT??null,freight:p.freight,price:p.price??null,priceJ:p.priceJ??null})}
   for(const o of D.orders){m.set('orders/'+o.id,orderDoc(o));m.set('ocosts/'+o.id,{items:o.items.map(i=>({cost:i.cost,cur:i.cur,rate:i.rate,freight:i.freight,got:i.got,where:i.where}))})}
@@ -128,8 +131,9 @@ function watch(id){if(watched.has(id)||!/^[a-f0-9]{40}$/.test(id))return;watched
 
 function mk(p,opt,qty,got=0,s=D.set){return{pid:p.id,name:p.name,opt,qty,price:priceOf(p,s),cost:p.cost,cur:p.cur,rate:rateOf(p,s),freight:p.freight,got,where:p.where,link:''}}
 /* costT：自己填的台幣買價（例如實際刷卡金額）；沒填就用匯率換算 */
-function rateOf(p,s=D.set){return p.cur==='TWD'?1:p.costT!=null&&p.cost>0?p.costT/p.cost:rateIn(p.cur,s)}
-function auto(p,s){const r=rateOf(p,s),f=p.cur==='TWD'?s.feeTW:s.feeJP;return Math.ceil(+((num(p.cost)*r*(1+f/100)+num(p.freight))/10).toFixed(6))*10}
+function rateOf(p,s=D.set){return p.cur==='TWD'?1:p.costT!=null&&p.cost>0?p.costT/p.cost:buyIn(p.cur,s)}
+/* 自動售價用賣價匯率；自己填過台幣買價的，按「賣價÷買價匯率」的比例換算，手續費才會一起算進去 */
+function auto(p,s){const r=rateOf(p,s)*rateIn(p.cur,s)/buyIn(p.cur,s),f=p.cur==='TWD'?s.feeTW:s.feeJP;return Math.ceil(+((num(p.cost)*r*(1+f/100)+num(p.freight))/10).toFixed(6))*10}
 /* 售價三種：priceJ 用外幣 pc 訂價（台幣隨匯率）、price 用台幣訂價、都沒填就自動算 */
 const up=x=>Math.ceil(+x.toFixed(4));
 function priceOf(p,s=D.set){return p.priceJ!=null?up(p.priceJ*rateIn(p.pc,s)):p.price==null?auto(p,s):p.price}
@@ -227,7 +231,7 @@ function settle(o){if(o.items.length&&['ok','bought'].includes(o.status))o.statu
 function readEd(){
   const g=id=>document.getElementById(id)?.value??'';
   Object.assign(ed,{name:g('e_name').trim(),phone:g('e_phone').trim(),line:g('e_line').trim(),fee:num(g('e_fee')),note:g('e_note'),track:g('e_track').trim(),status:g('e_status'),paid:num(g('e_paid')),way:g('e_way')});if(g('e_cur')!==ed.payCur){ed.payCur=g('e_cur');ed.payRate=rateIn(ed.payCur)}
-  ed.items.forEach((i,k)=>{i.name=g('i_n'+k);i.opt=g('i_o'+k);i.qty=Math.max(1,Math.round(num(g('i_q'+k))));i.price=num(g('i_p'+k));i.cost=num(g('i_c'+k));const cu=g('i_u'+k);if(cu!==i.cur){i.cur=cu;i.rate=rateIn(cu)}i.got=Math.min(i.got,i.qty)})}
+  ed.items.forEach((i,k)=>{i.name=g('i_n'+k);i.opt=g('i_o'+k);i.qty=Math.max(1,Math.round(num(g('i_q'+k))));i.price=num(g('i_p'+k));i.cost=num(g('i_c'+k));const cu=g('i_u'+k);if(cu!==i.cur){i.cur=cu;i.rate=buyIn(cu)}i.got=Math.min(i.got,i.qty)})}
 const edSum=()=>{const p=goods(ed)-costOf(ed);return`<span>總計 <b class="n sum">${nt(tot(ed))}</b></span><span>尚欠 <b class="redt">${nt(Math.max(0,due(ed)))}${inCur(ed,due(ed))}</b></span><span>利潤 <b class="${p<0?'redt':'okt'}">${nt(p)}</b></span>`};
 function editV(){
   draft={};const o=ed;
@@ -267,15 +271,15 @@ function costs(){
   const t=$('#p_twd').value.trim(),T=num(t);if(pe.tw)return{cur:'TWD',cost:T,costT:null};
   const c=fcur(),j=num($('#p_cost').value),man=pe.man&&t!=='';
   /* 海外商品只填了台幣：反推外幣買價，仍算海外商品 */
-  return{cur:c,cost:j||(man?ceilTo(c,T/rateIn(c)):0),costT:man?T:null}}
+  return{cur:c,cost:j||(man?ceilTo(c,T/buyIn(c)):0),costT:man?T:null}}
 /* 切換海外／台灣商品，已填的金額換算後保留 */
 function setType(tw){
   readP();const p=pe;p.tw=tw;
   if(tw){p.cost=Math.round(p.cost*rateOf(p));if(p.priceJ!=null){p.price=priceOf(p);p.priceJ=null}p.cur=p.pc='TWD';p.costT=null;p.man=true}
-  else{const t=p.cost;p.cur=p.pc='JPY';p.cost=t?ceilTo('JPY',t/rateIn('JPY')):0;p.costT=t||null;p.man=t>0}
+  else{const t=p.cost;p.cur=p.pc='JPY';p.cost=t?ceilTo('JPY',t/buyIn('JPY')):0;p.costT=t||null;p.man=t>0}
   p.pm=p.price!=null?'T':null;prodV()}
 function readP(){const g=id=>document.getElementById(id).value;Object.assign(pe,{name:g('p_name').trim(),where:g('p_where').trim()||'其他',...costs(),pc:fcur(),freight:num(g('p_fr')),opts:[...new Set(g('p_opts').split(/[,，、\n]/).map(x=>x.trim()).filter(Boolean))],price:pe.pm==='T'?num(g('p_price')):null,priceJ:pe.pm==='J'&&!pe.tw?num(g('p_pj')):null,desc:g('p_desc').trim()})}
-function pHint(){const c=pe.cost*rateOf(pe)+pe.freight,s=priceOf(pe);return`${pe.priceJ!=null?`用${curName(pe.pc)}訂價，台幣售價會跟著匯率變。`:pe.price!=null?'用台幣訂價，改匯率時台幣售價不變。':''}${pe.priceJ!=null||pe.price!=null?'<br>':''}${pe.cur==='TWD'?'台灣商品，用台灣代購費計算，客人只會看到台幣售價。':pe.costT!=null?'台幣用你自己填的金額，清空就改回匯率換算。':`台幣依設定的匯率換算（1 ${CURS[pe.cur][3]}＝${rateIn(pe.cur)} 台幣），也可以自己改。`}<br>自動售價 ${nt(auto(pe,D.set))}（成本 ${nt(c)}）。目前售價 ${nt(s)}，每件賺 <b class="${s-c<0?'redt':'okt'}">${nt(s-c)}</b>`}
+function pHint(){const c=pe.cost*rateOf(pe)+pe.freight,s=priceOf(pe);return`${pe.priceJ!=null?`用${curName(pe.pc)}訂價，台幣售價會跟著匯率變。`:pe.price!=null?'用台幣訂價，改匯率時台幣售價不變。':''}${pe.priceJ!=null||pe.price!=null?'<br>':''}${pe.cur==='TWD'?'台灣商品，用台灣代購費計算，客人只會看到台幣售價。':pe.costT!=null?'台幣用你自己填的金額，清空就改回匯率換算。':`台幣買價用買價匯率換算（1 ${CURS[pe.cur][3]}＝${buyIn(pe.cur)} 台幣），也可以自己改。`}${pe.cur!=='TWD'?`售價用賣價匯率（${rateIn(pe.cur)}）。`:''}<br>自動售價 ${nt(auto(pe,D.set))}（成本 ${nt(c)}）。目前售價 ${nt(s)}，每件賺 <b class="${s-c<0?'redt':'okt'}">${nt(s-c)}</b>`}
 function ph(){const a=auto(pe,D.set)||'';$('#p_price').placeholder=a&&'自動 '+a;if($('#p_pj'))$('#p_pj').placeholder=a&&'自動 '+ceilTo(pe.pc,a/rateIn(pe.pc))}
 function prodV(){
   draft={};const p=pe,isNew=!byId(p.id);p.tw??=p.cur==='TWD';p.man??=p.cur==='TWD'||p.costT!=null;if(p.cur!=='TWD'&&p.pc!==p.cur){if(p.priceJ!=null){p.price=priceOf(p);p.priceJ=null}p.pc=p.cur}p.pm??=p.priceJ!=null?'J':p.price!=null?'T':null;
@@ -285,27 +289,27 @@ function money(){
   v.innerHTML=`<div class="row sp"><h1>帳務</h1><div class="row">${[['month','本月'],['last','上月'],['all','全部']].map(([k,t])=>`<button class="chip ${ui.range===k?'on':''}" data-a="range" data-id="${k}">${t}</button>`).join('')}</div></div>
   <div class="big"><div>利潤<span class="n ${R-C<0?'redt':'okt'}">${nt(R-C)}</span></div><div>商品收入<span class="n">${nt(R)}</span></div><div>成本<span class="n">${nt(C)}</span></div><div>還沒收的錢<span class="n redt">${nt(U)}</span></div></div>
   ${a.length?`<h2>每張訂單賺多少</h2><p class="mut" style="margin-bottom:8px">長條是商品收入，紅色部分是利潤。只算已確認的訂單，寄送運費代收代付不列入。</p>${a.map(o=>{const g=goods(o),c=costOf(o);return`<div class="bar"><span>${esc(o.name)}</span><div><i style="width:${Math.min(c,g)/mx*100}%"></i><i style="width:${Math.max(0,g-c)/mx*100}%"></i></div><span class="n ${g-c<0?'redt':''}">${nt(g-c)}</span></div>`}).join('')}`:'<div class="empty">這段期間沒有已確認的訂單。</div>'}
-  <form class="sec" id="setf" novalidate><h2>匯率與賣場設定</h2><p class="mut">改匯率後，自動售價和用外幣訂的售價會重新計算；已成立的訂單金額不變。</p><div class="np" style="margin:14px 0 0"><h3>幣別與匯率</h3><p class="mut">登錄後，商品可以用這個幣別填買價和售價，客人的付款幣別選單也會自動出現。</p><div style="margin-top:10px">${F('s_rate','日幣匯率（1 日圓＝多少台幣）',s.rate,'number','min="0" step="any" inputmode="decimal"')}</div>${Object.entries(s.fx).map(([c,x])=>`<div class="wh" style="margin-top:10px">${F('s_fx_'+c,`${curName(c)}匯率（1 ${CURS[c][3]}＝多少台幣）`,x,'number','min="0" step="any" inputmode="decimal"')}<button type="button" class="b txt redt" data-a="rmfx" data-id="${c}" aria-label="刪除${curName(c)}">刪除</button></div>`).join('')}<div class="fxadd"><label>新增幣別<select id="nf_cur">${Object.keys(CURS).filter(c=>!regs().includes(c)).map(c=>`<option value="${c}">${curName(c)}</option>`).join('')}</select></label><label>1 單位＝多少台幣<input id="nf_rate" type="number" min="0" step="any" inputmode="decimal"></label><button type="button" class="b dark" data-a="addfx">新增</button></div></div><div class="g2" style="margin:14px 0">${F('s_jp','海外代購費 %',s.feeJP,'number','min="0" step="any"')}${F('s_tw','台灣代購費 %',s.feeTW,'number','min="0" step="any"')}${S('s_open','賣場狀態',[['1','接單中'],['0','暫停接單']],s.open?'1':'0')}${F('s_shop','店名',s.shop)}${F('s_trip','首頁標題',s.trip)}${F('s_cut',Object.keys(s.fx).length?'海外商品收單日':'日本商品收單日',s.cutoff,'date')}</div>${T('s_pay','付款說明（有連結的人都看得到，匯款帳號建議用 LINE 傳）',s.pay)}<div class="row" style="margin-top:14px"><button class="b red">儲存設定</button></div></form>`}
+  <form class="sec" id="setf" novalidate><h2>匯率與賣場設定</h2><p class="mut">改匯率後，成本、自動售價和用外幣訂的售價會重新計算；已成立的訂單金額不變。</p><div class="np" style="margin:14px 0 0"><h3>幣別與匯率</h3><p class="mut">登錄後，商品可以用這個幣別填買價和售價，客人的付款幣別選單也會自動出現。</p><p class="mut"><b>買價匯率</b>：你實際換匯或刷卡的匯率，用來算成本，客人看不到。<b>賣價匯率</b>：用來算售價和客人付款，差額就是你的匯差利潤。</p>${[['JPY',s.rate],...Object.entries(s.fx)].map(([c,x])=>`<div class="fxr"><div class="row sp"><b>${curName(c)}<span class="mut" style="font-weight:400">　1 ${CURS[c][3]}＝多少台幣</span></b>${c==='JPY'?'':`<button type="button" class="b txt redt" data-a="rmfx" data-id="${c}" aria-label="刪除${curName(c)}">刪除</button>`}</div><div class="two">${F(c==='JPY'?'s_rateB':'s_fxb_'+c,'買價匯率',buyIn(c),'number','min="0" step="any" inputmode="decimal"')}${F(c==='JPY'?'s_rate':'s_fx_'+c,'賣價匯率',x,'number','min="0" step="any" inputmode="decimal"')}</div></div>`).join('')}<div class="fxadd"><label>新增幣別<select id="nf_cur">${Object.keys(CURS).filter(c=>!regs().includes(c)).map(c=>`<option value="${c}">${curName(c)}</option>`).join('')}</select></label><label>買價匯率<input id="nf_rateb" type="number" min="0" step="any" inputmode="decimal"></label><label>賣價匯率<input id="nf_rate" type="number" min="0" step="any" inputmode="decimal"></label><button type="button" class="b dark" data-a="addfx">新增</button></div></div><div class="g2" style="margin:14px 0">${F('s_jp','海外代購費 %',s.feeJP,'number','min="0" step="any"')}${F('s_tw','台灣代購費 %',s.feeTW,'number','min="0" step="any"')}${S('s_open','賣場狀態',[['1','接單中'],['0','暫停接單']],s.open?'1':'0')}${F('s_shop','店名',s.shop)}${F('s_trip','首頁標題',s.trip)}${F('s_cut',Object.keys(s.fx).length?'海外商品收單日':'日本商品收單日',s.cutoff,'date')}</div>${T('s_pay','付款說明（有連結的人都看得到，匯款帳號建議用 LINE 傳）',s.pay)}<div class="row" style="margin-top:14px"><button class="b red">儲存設定</button></div></form>`}
 
 /* 使用說明：公式和例子直接用目前的設定計算，改了公式要一起改這裡 */
 function help(){
   const s=D.set,n2=x=>(+x.toFixed(2)).toLocaleString('en-US'),ex={cur:'JPY',pc:'JPY',cost:1000,costT:null,freight:10,price:null,priceJ:null},
-    a=ex.cost*s.rate,b=a*(1+s.feeJP/100),c=b+ex.freight,p=auto(ex,s),fx=Object.entries(s.fx),li=x=>`<ul>${x.map(t=>`<li>${t}</li>`).join('')}</ul>`,ol=x=>`<ol>${x.map(t=>`<li>${t}</li>`).join('')}</ol>`;
+    rb=buyIn('JPY',s),co=ex.cost*rb+ex.freight,a=ex.cost*s.rate,b=a*(1+s.feeJP/100),c=b+ex.freight,p=auto(ex,s),fx=Object.entries(s.fx),li=x=>`<ul>${x.map(t=>`<li>${t}</li>`).join('')}</ul>`,ol=x=>`<ol>${x.map(t=>`<li>${t}</li>`).join('')}</ol>`;
   const sec=[
   ['price','售價怎麼算',`<p>新增商品時，售價留空，就用這個公式自動算：</p>
-    <p class="fml">售價 ＝ 台幣買價 ×（1 ＋ 代購費 %）＋ 每件分攤運費<br>最後無條件進位到 10 元</p>
-    ${li(['<b>台幣買價</b>：外幣買價 × 匯率。自己填了台幣買價，就用你填的金額。',`<b>代購費</b>：海外商品 ${n2(s.feeJP)}%，台灣商品 ${n2(s.feeTW)}%，在「帳務」修改。新增商品時選「海外商品」或「台灣商品」來決定用哪一個。`,'<b>每件分攤運費</b>：國際運費或行李費平均到每件的金額，沒填就是 0。'])}
+    <p class="fml">售價 ＝ 外幣買價 × 賣價匯率 ×（1 ＋ 代購費 %）＋ 每件分攤運費<br>最後無條件進位到 10 元</p><p class="fml">成本 ＝ 外幣買價 × 買價匯率 ＋ 每件分攤運費</p><p>台灣商品沒有匯率，直接用台幣買價計算。</p>
+    ${li([`<b>買價匯率</b>：你實際換匯或刷卡的匯率，只用來算成本，客人看不到。目前 1 日圓 ＝ ${rb} 台幣。`,`<b>賣價匯率</b>：算售價和客人付款用的匯率。目前 1 日圓 ＝ ${s.rate} 台幣。`,'<b>自己填了台幣買價</b>：成本用你填的金額，自動售價也會跟著調整。',`<b>代購費</b>：海外商品 ${n2(s.feeJP)}%，台灣商品 ${n2(s.feeTW)}%，在「帳務」修改。新增商品時選「海外商品」或「台灣商品」來決定用哪一個。`,'<b>每件分攤運費</b>：國際運費或行李費平均到每件的金額，沒填就是 0。'])}
     <h3>用你目前的設定算一次</h3><p>買價 ¥1,000、分攤運費 $10：</p>
-    <div class="calc"><span>換成台幣</span><span>1,000 × ${n2(s.rate)===String(s.rate)?n2(s.rate):s.rate}</span><b>${n2(a)}</b><span>加代購費 ${n2(s.feeJP)}%</span><span>${n2(a)} × ${n2(1+s.feeJP/100)}</span><b>${n2(b)}</b><span>加分攤運費</span><span>${n2(b)} ＋ 10</span><b>${n2(c)}</b><span>進位到 10 元</span><span></span><b class="redt">${nt(p)}</b><span>每件賺</span><span>${n2(p)} − ${n2(a)} − 10</span><b class="okt">${nt(p-a-10)}</b></div>
-    <h3>自己訂價</h3>${li(['填<b>外幣售價</b>：台幣用匯率換算，不足 1 元進位。之後改匯率，台幣售價會跟著變。','填<b>台幣售價</b>：台幣固定不變，外幣售價跟著匯率變。','想改回自動計算，把售價清空就好。'])}
-    <h3>沒有自動算進去的費用</h3><p>刷卡海外手續費、當地消費稅和匯差。買價請填含稅價；刷卡的話，把實際扣款金額填在台幣買價，手續費就會算進去。</p>`],
-  ['start','第一次使用',ol(['到「帳務」確認匯率和代購費，填好首頁標題和收單日，按「儲存設定」。','到「商品」按「新增商品」，先選海外商品或台灣商品，再填名稱、買價，加上照片。','按最上方的「分享」，把賣場連結傳給客人。連結固定不變，每位客人給一次就好。','客人下單後，到「訂單」按「確認訂單」。','出門採購時打開「採購」，買到就按 ＋。'])],
+    <div class="calc"><span>用賣價匯率換成台幣</span><span>1,000 × ${s.rate}</span><b>${n2(a)}</b><span>加代購費 ${n2(s.feeJP)}%</span><span>${n2(a)} × ${n2(1+s.feeJP/100)}</span><b>${n2(b)}</b><span>加分攤運費</span><span>${n2(b)} ＋ 10</span><b>${n2(c)}</b><span>進位到 10 元</span><span></span><b class="redt">${nt(p)}</b><span>成本</span><span>1,000 × ${rb} ＋ 10</span><b>${n2(co)}</b><span>每件賺</span><span>${n2(p)} − ${n2(co)}</span><b class="${p<co?'redt':'okt'}">${nt(p-co)}</b></div>
+    <h3>自己訂價</h3>${li(['填<b>外幣售價</b>：台幣用賣價匯率換算，不足 1 元進位。之後改賣價匯率，台幣售價會跟著變。','填<b>台幣售價</b>：台幣固定不變，外幣售價跟著賣價匯率變。','想改回自動計算，把售價清空就好。','利潤可以從代購費賺，也可以從匯差賺。如果賣價匯率已經加上利潤，代購費可以調低或設成 0，避免重複加。'])}
+    <h3>沒有自動算進去的費用</h3><p>刷卡海外手續費、和當地消費稅。買價請填含稅價；刷卡的話，把實際扣款金額填在台幣買價，手續費就會算進去。</p>`],
+  ['start','第一次使用',ol(['到「帳務」確認買價匯率、賣價匯率和代購費，填好首頁標題和收單日，按「儲存設定」。','到「商品」按「新增商品」，先選海外商品或台灣商品，再填名稱、買價，加上照片。','按最上方的「分享」，把賣場連結傳給客人。連結固定不變，每位客人給一次就好。','客人下單後，到「訂單」按「確認訂單」。','出門採購時打開「採購」，買到就按 ＋。'])],
   ['order','訂單怎麼處理',`${li(['<b>待報價</b>：客人許願的商品。按「報價」填售價和買價，存檔後變成待確認。','<b>待確認</b>：客人剛送出。按「確認訂單」後才會進入採購清單和帳務。','<b>待採購 → 已買到</b>：採購清單全部買齊，會自動變成已買到。','<b>已買到 → 已出貨</b>：寄出或交貨後按「標記出貨」。','<b>已出貨 → 已完成</b>：還有欠款時，按鈕會變成「收款」，填好收到的金額，收齊才會完成；已經收齊的，直接按「標記完成」。','<b>依客人檢視</b>：手機號碼相同的訂單會放在一起，可以複製合併明細，或一次標記全部付清。訂單本身不會合併，客人的編號照樣能查。','<b>沒有成交的訂單</b>：把狀態改成「已取消」，不要刪除。刪除已確認的訂單，帳務數字會跟著減少。'])}<p>LINE 上收到的訂單，可以按「新增訂單」自己加。看到「金額和目前售價不同」的紅字，請先核對金額再確認。</p>`],
   ['pay','怎麼記錄收款',`<p><b>出貨後收款</b>：按訂單上的「收款」，填<b>這次收到</b>的金額，App 會自動加總。只收一部分時，訂單會留在「已出貨」，下次再按一次就好。</p><p><b>出貨前收訂金或全額</b>：</p>${ol(['在訂單按「明細」，找到「已收金額（台幣）」。','按「收一半訂金」、「已付清」，或自己輸入金額。','按「儲存」。'])}${li(['在「明細」填的是<b>累計總數</b>：先收 500，再收 500，要改成 1000。','收到外幣時，填換算後的台幣金額。','「訂單」篩選列最後的「未收齊」，可以只看還沒付完的客人。'])}`],
   ['buy','採購清單',li(['相同商品和款式會自動加總，並列出是哪些客人要的。','先下單的客人優先分到貨。','可以切換只看「未購買」或「已購買」。只買到一部分的商品，兩邊都會列出。','當地價格不同時，改「實際買價」，利潤會重新計算，客人的金額不變。'])],
   ['money','帳務數字的意思',`${li(['<b>商品收入</b>：售價 × 數量，不含寄給客人的運費。','<b>成本</b>：買價換成台幣，加上每件分攤運費。','<b>利潤</b>：商品收入 − 成本。','<b>還沒收的錢</b>：訂單總計 − 已收金額，這裡包含運費。'])}<p>只計算已確認的訂單；待報價、待確認和已取消的不算。訂單成立後，再改商品售價不會影響它的金額。</p>`],
-  ['cur','幣別和匯率',`<p>目前登錄：1 日圓 ＝ ${s.rate} 台幣${fx.map(([k,x])=>`、1 ${CURS[k][3]} ＝ ${x} 台幣`).join('')}。</p>${li(['在「帳務」的「幣別與匯率」新增其他幣別，新增商品時就能選。','客人結帳可以選台幣，或購物車裡商品顯示的外幣。台灣商品只顯示台幣。','匯率不會自動更新，請在開團前自己改。','訂單會記住下單當時的付款換算匯率，之後改匯率不影響舊訂單。'])}`],
-  ['shop','客人那邊看到什麼',li(['不用註冊，填姓名和手機就能下單。','看得到售價、收單日和付款說明；看不到買價、代購費和其他客人的訂單。','用訂單編號加下單時的手機，可以查進度和待付金額。','過了收單日，海外商品會停止下單，台灣商品和許願還可以送出。','想全部停止接單，到「帳務」把賣場狀態改成「暫停接單」。','沒有庫存上限，商品賣完請自己按「下架」。'])]];
+  ['cur','幣別和匯率',`<p>目前登錄：</p>${li([['JPY',s.rate],...fx].map(([k,x])=>`1 ${CURS[k][3]}：買價 ${buyIn(k,s)}、賣價 ${x} 台幣`))}${li(['<b>買價匯率</b>算成本和利潤，<b>賣價匯率</b>算售價、客人看到的外幣金額和付款金額。','在「帳務」的「幣別與匯率」新增其他幣別，新增商品時就能選。','客人結帳可以選台幣，或購物車裡商品顯示的外幣。台灣商品只顯示台幣。','匯率不會自動更新，請在開團前自己改。','已確認的訂單會記住當時的成本和付款匯率，之後改匯率不影響它。'])}`],
+  ['shop','客人那邊看到什麼',li(['不用註冊，填姓名和手機就能下單。','看得到售價、收單日和付款說明；看不到買價、買價匯率、代購費和其他客人的訂單。','用訂單編號加下單時的手機，可以查進度和待付金額。','過了收單日，海外商品會停止下單，台灣商品和許願還可以送出。','想全部停止接單，到「帳務」把賣場狀態改成「暫停接單」。','沒有庫存上限，商品賣完請自己按「下架」。'])]];
   v.innerHTML=`<h1>使用說明</h1><div class="help">${sec.map(([k,t,h])=>`<details data-h="${k}" ${ui.help.includes(k)?'open':''}><summary>${t}</summary><div>${h}</div></details>`).join('')}</div>`}
 
 /* 邀請碼管理（只有管理者看得到） */
@@ -330,7 +334,7 @@ function gate(){
   if(phase==='gone')v.innerHTML=CUST?box('找不到這個賣場','請確認連結是否完整，或向賣家再要一次連結。'):box('賣場資料不見了','請重新整理頁面再試。');
   if(phase==='error')v.innerHTML=box('連不上資料庫','請檢查網路，連上後會自動繼續；太久沒反應就重新整理。');
   if(phase==='auth')v.innerHTML=box(mode==='up'?'開一間代購賣場':'賣家登入',mode==='up'?'用 Email 註冊，再輸入邀請碼，就能開自己的賣場。':'登入後管理你的商品、訂單和帳務。',`<form id="authf" novalidate style="display:grid;gap:14px">${F('a_mail','Email','','email','autocomplete="email"')}<label>密碼${mode==='up'?'（至少 6 個字）':''}<input id="a_pw" type="password" autocomplete="${mode==='up'?'new-password':'current-password'}"></label><button class="b red">${mode==='up'?'註冊':'登入'}</button><div class="row sp"><button class="b txt" type="button" data-a="mode">${mode==='up'?'已經有帳號，去登入':'還沒有帳號，去註冊'}</button>${mode==='up'?'':'<button class="b txt" type="button" data-a="forgot">忘記密碼</button>'}</div></form>`);
-  if(phase==='open')v.innerHTML=box('設定你的賣場',isAdmin()?'之後都可以在「帳務」修改。':'輸入邀請碼就能開賣場，其他設定之後都可以在「帳務」修改。',`<form id="openf" novalidate style="display:grid;gap:14px">${isAdmin()?'':F('n_code','邀請碼（沒有的話，請向介紹你來的人索取）',INV&&codeFmt(INV),'text','autocomplete="off" autocapitalize="characters" placeholder="例如 K7M2-9QXF"')}${F('n_shop','店名','','text','maxlength="40"')}${F('n_trip','首頁標題，例如「東京連線代購」','','text','maxlength="60"')}${F('n_rate','日圓匯率（1 日圓＝多少台幣）','','number','min="0" step="any" inputmode="decimal" placeholder="例如 0.21"')}<div class="two">${F('n_jp','海外代購費 %','20','number','min="0" step="any"')}${F('n_tw','台灣代購費 %','10','number','min="0" step="any"')}</div><button class="b red">開張</button></form>`)}
+  if(phase==='open')v.innerHTML=box('設定你的賣場',isAdmin()?'之後都可以在「帳務」修改。':'輸入邀請碼就能開賣場，其他設定之後都可以在「帳務」修改。',`<form id="openf" novalidate style="display:grid;gap:14px">${isAdmin()?'':F('n_code','邀請碼（沒有的話，請向介紹你來的人索取）',INV&&codeFmt(INV),'text','autocomplete="off" autocapitalize="characters" placeholder="例如 K7M2-9QXF"')}${F('n_shop','店名','','text','maxlength="40"')}${F('n_trip','首頁標題，例如「東京連線代購」','','text','maxlength="60"')}<div class="two">${F('n_rateb','日幣買價匯率','','number','min="0" step="any" inputmode="decimal" placeholder="例如 0.21"')}${F('n_rate','日幣賣價匯率','','number','min="0" step="any" inputmode="decimal" placeholder="例如 0.23"')}</div><p class="mut">1 日圓＝多少台幣。買價匯率算你的成本，賣價匯率算售價；不想分開就填一樣的數字。</p><div class="two">${F('n_jp','海外代購費 %','20','number','min="0" step="any"')}${F('n_tw','台灣代購費 %','10','number','min="0" step="any"')}</div><button class="b red">開張</button></form>`)}
 function render(){
   if(phase!=='ready')return gate();
   const h=view0(),own=user&&D.set.owner===user.uid,todo=D.orders.filter(o=>['ask','new'].includes(o.status)).length,tb=CUST?0:lines().reduce((s,g)=>s+g.need-g.got,0),cn=CUST?cartOK().reduce((s,c)=>s+c.qty,0):0;
@@ -367,7 +371,7 @@ const A={
   edit(b){ed=structuredClone(D.orders.find(x=>x.id===b.dataset.id));edNew=false;editV()},
   neworder(){edNew=true;ed={id:'',manual:true,no:newNo(),name:'',phone:'',line:'',fee:0,note:'',way:'轉帳',payCur:'TWD',payRate:1,status:'new',at:Date.now(),items:[],paid:0,track:''};editV()},
   keep(){const t=dlg.scrollTop;editV();dlg.scrollTop=t},
-  addline(){readEd();const x=$('#e_add').value,k=x.indexOf('|'),p=byId(x.slice(0,k));ed.items.push(p?mk(p,x.slice(k+1),1):{pid:'',name:'',opt:'',link:'',qty:1,price:0,cost:0,cur:'JPY',rate:D.set.rate,freight:0,got:0,where:'其他'});A.keep()},
+  addline(){readEd();const x=$('#e_add').value,k=x.indexOf('|'),p=byId(x.slice(0,k));ed.items.push(p?mk(p,x.slice(k+1),1):{pid:'',name:'',opt:'',link:'',qty:1,price:0,cost:0,cur:'JPY',rate:buyIn('JPY'),freight:0,got:0,where:'其他'});A.keep()},
   rmline(b){readEd();ed.items.splice(b.dataset.i,1);A.keep()},
   payhalf(){readEd();$('#e_paid').value=Math.round(tot(ed)/2);readEd();$('#esum').innerHTML=edSum()},payall(){readEd();$('#e_paid').value=tot(ed);readEd();$('#esum').innerHTML=edSum()},
   async saveorder(){readEd();if(!ed.name){toast('請填寫姓名');return $('#e_name').focus()}if(!ed.items.length||ed.items.some(i=>!i.name.trim()))return toast('請加入品項並填好商品名稱');
@@ -389,8 +393,9 @@ const A={
   places(b){const n=$('#np');n.hidden=!n.hidden;b.setAttribute('aria-expanded',!n.hidden);b.textContent=n.hidden?'編輯地點':'收起'},
   addplace(){const e=$('#np_new'),x=e.value.trim();if(!x){toast('請輸入地點名稱');return e.focus()}if(x==='其他'||places().includes(x))return toast('已經有這個地點');readP();change('已新增 '+x,()=>D.set.places=[...places(),x]);pe.where=x;e.value='';placeV()},
   rmplace(b){const x=b.dataset.id,n=D.products.filter(p=>p.where===x).length;readP();change(`已刪除 ${x}${n?`，原有 ${n} 件商品的地點不變`:''}`,()=>D.set.places=places().filter(y=>y!==x));if(pe.where===x&&byId(pe.id)?.where!==x)pe.where='其他';placeV()},
-  addfx(){const c=$('#nf_cur').value,x=num($('#nf_rate').value);if(!c)return;if(!x){toast('請填寫匯率');return $('#nf_rate').focus()}change(`已新增${curName(c)}`,()=>D.set.fx=fxOf({...D.set.fx,[c]:x}))},
-  rmfx(b){const c=b.dataset.id,n=D.products.filter(p=>p.cur===c||p.pc===c).length;if(n)return toast(`還有 ${n} 件商品用${curName(c)}，請先改掉再刪除`);delete draft['s_fx_'+c];change(`已刪除${curName(c)}`,()=>{const f={...D.set.fx};delete f[c];D.set.fx=f})},
+  addfx(){const c=$('#nf_cur').value,b=num($('#nf_rateb').value),x=num($('#nf_rate').value);if(!c)return;if(!b||!x){toast('請填寫買價和賣價匯率');return $(b?'#nf_rate':'#nf_rateb').focus()}
+    change(`已新增${curName(c)}`,()=>{D.set.fx=fxOf({...D.set.fx,[c]:x});D.set.fxB=fxOf({...D.set.fxB,[c]:b})})},
+  rmfx(b){const c=b.dataset.id,n=D.products.filter(p=>p.cur===c||p.pc===c).length;if(n)return toast(`還有 ${n} 件商品用${curName(c)}，請先改掉再刪除`);delete draft['s_fx_'+c];delete draft['s_fxb_'+c];change(`已刪除${curName(c)}`,()=>{for(const k of['fx','fxB']){const f={...D.set[k]};delete f[c];D.set[k]=f}})},
   noimg(){readP();pe.img='';prodV()},
   savep(){readP();if(!pe.name){toast('請填寫商品名稱');return $('#p_name').focus()}if(!priceOf(pe)){toast('請填寫買價或售價');return $('#p_cost').focus()}
     delete pe.man;delete pe.pm;delete pe.tw;if(isPhoto(pe.img)){const id=newPhotoId(pe.id);photoNew=[[id,pe.img]];keepPhoto(id,pe.img);pe.img=id}change('商品已儲存',()=>{const k=D.products.findIndex(p=>p.id===pe.id);k<0?D.products.unshift(pe):D.products[k]=pe});dlg.close()},
@@ -400,15 +405,15 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)
 document.addEventListener('submit',async e=>{e.preventDefault();const g=id=>document.getElementById(id).value.trim();
   if(e.target.id==='wish'){if(!need(['w_name','商品名稱'],['w_who','你的名字'],['w_phone','正確的手機']))return;const o={way:'轉帳',payCur:'TWD',payRate:1,no:newNo(),name:g('w_who'),phone:g('w_phone'),line:'',fee:0,note:'',status:'ask',at:Date.now(),paid:0,track:'',items:[{pid:'',name:g('w_name'),opt:'',link:g('w_link'),qty:Math.max(1,Math.round(num(g('w_qty')))),price:0,cost:0,cur:'JPY',rate:D.set.rate,freight:0,got:0,where:'許願商品'}]};if(await add(o,e.target.querySelector('button'))){draft={};render();toast(`許願已送出，編號 ${o.no}`)}}
   if(e.target.id==='find'){const id=await orderId(g('t_no').toUpperCase(),g('t_phone'));try{const s=await getDoc(ref('orders/'+id));if(!s.exists()){ui.look='';return toast('查不到，請確認編號和手機')}raw.orders.set(id,s.data());ui.look=id;watch(id);rebuild();track()}catch(x){console.error(x);toast('查詢失敗，請檢查網路')}}
-  if(e.target.id==='setf'){if(!(num(g('s_rate'))>0))return toast('請填寫匯率');change('設定已儲存',()=>{D.set={...D.set,open:g('s_open')==='1',shop:g('s_shop').slice(0,40)||D.set.shop,trip:g('s_trip').slice(0,60),cutoff:g('s_cut'),rate:num(g('s_rate')),fx:Object.fromEntries(Object.entries(D.set.fx).map(([c,x])=>[c,num(g('s_fx_'+c))||x])),feeJP:num(g('s_jp')),feeTW:num(g('s_tw')),pay:g('s_pay').slice(0,500)};draft={}});render()}
+  if(e.target.id==='setf'){if(!(num(g('s_rate'))>0&&num(g('s_rateB'))>0))return toast('請填寫日幣的買價和賣價匯率');change('設定已儲存',()=>{D.set={...D.set,open:g('s_open')==='1',shop:g('s_shop').slice(0,40)||D.set.shop,trip:g('s_trip').slice(0,60),cutoff:g('s_cut'),rate:num(g('s_rate')),fx:Object.fromEntries(Object.entries(D.set.fx).map(([c,x])=>[c,num(g('s_fx_'+c))||x])),rateB:num(g('s_rateB')),fxB:fxOf(Object.fromEntries(Object.keys(D.set.fx).map(c=>[c,num(g('s_fxb_'+c))||buyIn(c)]))),feeJP:num(g('s_jp')),feeTW:num(g('s_tw')),pay:g('s_pay').slice(0,500)};draft={}});render()}
   if(e.target.id==='authf'){const m=g('a_mail'),pw=document.getElementById('a_pw').value,b=e.target.querySelector('.red');if(!m||!pw)return toast('請填寫 Email 和密碼');b.disabled=true;
     try{await(mode==='up'?createUserWithEmailAndPassword:signInWithEmailAndPassword)(auth,m,pw);draft={}}catch(x){b.disabled=false;toast(authErr(x))}}
   if(e.target.id==='invf'){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',c=[...crypto.getRandomValues(new Uint8Array(8))].map(x=>a[x%a.length]).join(''),b=e.target.querySelector('.red'),note=g('n_note').slice(0,40);b.disabled=true;
     try{delete draft.n_note;document.getElementById('n_note').value='';await setDoc(doc(db,'dgInvites',c),{at:Date.now(),note,used:'',usedAt:0,by:'',name:''});toast(`已產生 ${codeFmt(c)}`)}catch(x){fail(x)}finally{b.disabled=false}}
   if(e.target.id==='openf'){const code=isAdmin()?'':g('n_code').toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/0/g,'O').replace(/1/g,'I');if(!isAdmin()&&!/^[A-Z2-9]{8}$/.test(code)){toast('請輸入 8 個字的邀請碼');return document.getElementById('n_code').focus()}
-    if(!g('n_shop'))return toast('請填寫店名');if(!(num(g('n_rate'))>0))return toast('請填寫匯率');const b=e.target.querySelector('.red');b.disabled=true;
+    if(!g('n_shop'))return toast('請填寫店名');if(!(num(g('n_rate'))>0&&num(g('n_rateb'))>0))return toast('請填寫買價和賣價匯率');const b=e.target.querySelector('.red');b.disabled=true;
     const a='abcdefghjkmnpqrstuvwxyz23456789',id=[...crypto.getRandomValues(new Uint8Array(8))].map(x=>a[x%a.length]).join(''),w=writeBatch(db),t=Date.now();
-    w.set(doc(db,'dgShops',id),{owner:user.uid,shop:g('n_shop').slice(0,40),trip:g('n_trip').slice(0,60),cutoff:'',pay:'',rate:num(g('n_rate')),open:true,at:t});w.set(doc(db,'dgUsers',user.uid),code?{shop:id,at:t,invite:code}:{shop:id,at:t});if(code)w.set(doc(db,'dgInvites',code),{used:id,usedAt:t,by:user.uid,name:g('n_shop').slice(0,40)},{mergeFields:['used','usedAt','by','name']});w.set(doc(db,'dgShops',id,'private','settings'),{feeJP:num(g('n_jp')),feeTW:num(g('n_tw')),places:null});
+    w.set(doc(db,'dgShops',id),{owner:user.uid,shop:g('n_shop').slice(0,40),trip:g('n_trip').slice(0,60),cutoff:'',pay:'',rate:num(g('n_rate')),open:true,at:t});w.set(doc(db,'dgUsers',user.uid),code?{shop:id,at:t,invite:code}:{shop:id,at:t});if(code)w.set(doc(db,'dgInvites',code),{used:id,usedAt:t,by:user.uid,name:g('n_shop').slice(0,40)},{mergeFields:['used','usedAt','by','name']});w.set(doc(db,'dgShops',id,'private','settings'),{feeJP:num(g('n_jp')),feeTW:num(g('n_tw')),rateB:num(g('n_rateb')),fxB:{},places:null});
     try{await w.commit();draft={};if(INV)history.replaceState(null,'',location.pathname);enter()}catch(x){b.disabled=false;if(code&&/permission|not-found/.test(x?.code||'')){console.error(x);toast('邀請碼不正確，或已經被用過')}else fail(x)}}
 });
 document.addEventListener('input',e=>{const t=e.target;
@@ -420,7 +425,7 @@ document.addEventListener('input',e=>{const t=e.target;
   else if(/^[ei]_/.test(t.id)&&ed&&t.id!=='e_add'){readEd();$('#esum').innerHTML=edSum()}
   else if(/^r_[ft]$/.test(t.id)){const o=D.orders.find(x=>x.id===po),f=o&&payFc(o);
     if(f){const k=o.payRate||rateIn(o.payCur),n=num(t.value);if(t.id==='r_f')$('#r_t').value=t.value===''?'':n===f?due(o):Math.round(n*k);else $('#r_f').value=t.value===''?'':n===due(o)?f:ceilTo(o.payCur,n/k)}if(o)payUpd()}
-  else if(/^p_/.test(t.id)&&t.type!=='file'){if(t.id==='p_twd')pe.man=t.value.trim()!=='';if((t.id==='p_cost'||t.id==='p_cur')&&!pe.man){const j=num($('#p_cost').value);$('#p_twd').value=j?Math.round(j*rateIn(fcur())):''}if(t.id==='p_pj'||t.id==='p_price'){const j=t.id==='p_pj',e=t.value.trim()==='';pe.pm=e?null:j?'J':'T';if(!pe.tw)$(j?'#p_price':'#p_pj').value=e?'':j?up(num(t.value)*rateIn(fcur())):ceilTo(fcur(),num(t.value)/rateIn(fcur()))}if(t.id==='p_cur'){fcLabels();if(pe.pm==='J')$('#p_price').value=up(num($('#p_pj').value)*rateIn(fcur()));if(pe.pm==='T')$('#p_pj').value=ceilTo(fcur(),num($('#p_price').value)/rateIn(fcur()))}readP();$('#phint').innerHTML=pHint();ph()}});
+  else if(/^p_/.test(t.id)&&t.type!=='file'){if(t.id==='p_twd')pe.man=t.value.trim()!=='';if((t.id==='p_cost'||t.id==='p_cur')&&!pe.man){const j=num($('#p_cost').value);$('#p_twd').value=j?Math.round(j*buyIn(fcur())):''}if(t.id==='p_pj'||t.id==='p_price'){const j=t.id==='p_pj',e=t.value.trim()==='';pe.pm=e?null:j?'J':'T';if(!pe.tw)$(j?'#p_price':'#p_pj').value=e?'':j?up(num(t.value)*rateIn(fcur())):ceilTo(fcur(),num(t.value)/rateIn(fcur()))}if(t.id==='p_cur'){fcLabels();if(pe.pm==='J')$('#p_price').value=up(num($('#p_pj').value)*rateIn(fcur()));if(pe.pm==='T')$('#p_pj').value=ceilTo(fcur(),num($('#p_price').value)/rateIn(fcur()))}readP();$('#phint').innerHTML=pHint();ph()}});
 document.addEventListener('change',e=>{const t=e.target;
   if(t.dataset.cost){const g=lines().find(x=>x.key===t.dataset.cost);g.L.forEach(([,i])=>i.cost=num(t.value));const b=sync();toast('買價已更新，利潤重新計算',b.length?b:null);setTimeout(render,300)}
   if(t.id==='p_img'&&t.files[0]){const u=URL.createObjectURL(t.files[0]),im=new Image();im.onload=()=>{const k=Math.min(1,640/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);readP();let q=.75;do pe.img=c.toDataURL('image/jpeg',q);while(pe.img.length>250000&&(q-=.12)>.2);URL.revokeObjectURL(u);$('#pp').innerHTML=pic(pe)};im.onerror=()=>toast('這張圖片無法讀取，請改用 JPG 或 PNG');im.src=u}});
