@@ -79,7 +79,7 @@ main{padding-block:24px 72px;min-height:60vh}
 .steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:14px 0}.steps span{border-top:7px solid var(--line);padding-top:6px;font-size:13px;color:var(--mut)}.steps .y{border-color:var(--redbg);color:var(--ink);font-weight:700}
 .tk{padding:18px 0;border-top:1.5px solid var(--line)}
 .buy{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 0;border-top:1.5px solid var(--line)}.buy .pic{border-radius:6px}.buy.fin{opacity:.55}.buy.fin h3{text-decoration:line-through}
-.qty{display:flex;align-items:center;gap:4px}.qty button{width:44px;height:44px;border:1.5px solid var(--ink);background:none;border-radius:6px;font-size:22px;line-height:1}.qty .n{font-size:24px;min-width:48px;text-align:center}
+.qty{display:flex;align-items:center;gap:4px}.qty input{width:64px;height:44px;margin:0;padding:0 4px;text-align:center;font-size:20px;font-weight:700;appearance:textfield;-moz-appearance:textfield}.qty input::-webkit-inner-spin-button,.qty input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}.qty button:disabled{opacity:.35}.fq .qty{margin-top:6px}.qty button{width:44px;height:44px;border:1.5px solid var(--ink);background:none;border-radius:6px;font-size:22px;line-height:1}.qty .n{font-size:24px;min-width:48px;text-align:center}
 .buy .paid{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.buy .paid input{width:120px}
 .prog{height:14px;background:var(--soft);border-radius:3px;overflow:hidden;margin:12px 0 26px}.prog i{display:block;height:100%;background:var(--redbg)}
 .big{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:20px 0 30px}@media(max-width:700px){.big{grid-template-columns:1fr 1fr}}
@@ -112,6 +112,6 @@ h1,h2,h3,p,.card{overflow-wrap:anywhere}
 <div id="toast" role="status" hidden></div>
 
 <noscript><p style="padding:20px">請開啟瀏覽器的 JavaScript 才能使用。</p></noscript>
-<script type="module" src="app.js?v=25"></script>
+<script type="module" src="app.js?v=26"></script>
 </body>
 </html>
